@@ -1,0 +1,113 @@
+\chapter{Internship Task 1 Title}
+\section{Task 1: Problem Statement}
+Define the problem for the first task undertaken.
+
+\section{Task 1: Tasks Done}
+Describe the methodologies, processes, and implementations. Include figures and tables. 
+
+\section{Task 1: Python Code}
+Include codes developed during your internship. Give a proper description. Example is given here. 
+This section presents a Python script for designing a beam-to-column connection using the Osdag framework. The script performs calculations based on user-defined parameters like beam section, column section, and applied shear load. It automates the design process, ensuring compliance with Indian Standards (IS) codes.
+
+\subsection{Description of the Script}
+The script is structured as follows:
+\begin{itemize}
+    \item **Input Parameters**: The user specifies the beam and column sections, applied shear load, and bolt properties.
+    \item **Design Calculations**: The program computes the number of bolts required, their arrangement, and verifies the adequacy of the end plate and bolt group.
+    \item **Output**: Results include the number of bolts, their layout, and adequacy checks for the connection components.
+\end{itemize}
+
+\subsection{Python Code}
+The Python script is shown below. Each section is commented for clarity.
+
+\begin{lstlisting}[language=Python, caption={Beam-to-Column Connection Design in Osdag}, label={lst:beam_connection}, basicstyle=\ttfamily\footnotesize, frame=single, numbers=left, breaklines=true]
+%--------------------begin code-------------
+
+import os
+import sys
+import math
+from osdag.design_shear import ShearConnection
+from osdag.connection_geometry import ConnectionGeometry
+
+# Input parameters
+beam_section = "ISMB 300"  # Beam section
+column_section = "ISWB 500"  # Column section
+load = 250  # Shear load in kN
+bolt_diameter = 16  # Diameter of bolts in mm
+bolt_grade = 8.8  # Grade of bolts
+
+# Connection design
+connection = ShearConnection(
+    beam_section, column_section, load, bolt_diameter, bolt_grade
+)
+connection.calculate_bolt_group()
+connection.verify_end_plate()
+connection.verify_bolt_strength()
+
+# Output results
+print("Number of bolts required:", connection.number_of_bolts)
+print("Bolt arrangement (rows x columns):", connection.bolt_arrangement)
+print("End plate adequacy:", connection.end_plate_adequacy)
+print("Bolt group adequacy:", connection.bolt_group_adequacy)
+
+%-------------------- end code ---------------
+\end{lstlisting}
+
+\subsection{Explanation of the Code}
+\begin{itemize}
+    \item **Line 1-5**: Imports necessary libraries and Osdag modules for design calculations.
+    \item **Line 7-11**: Defines the input parameters, including the beam and column sections, applied load, and bolt properties.
+    \item **Line 13-18**: Creates a \texttt{ShearConnection} object and performs design calculations for the bolt group, end plate, and bolt strength.
+    \item **Line 20-23**: Prints the results, including the number of bolts, bolt arrangement, and adequacy checks for the connection components.
+\end{itemize}
+
+\subsection{Full code}
+\lstinputlisting[language=Python]{codes/beam_to_column_connection.py}
+
+
+
+\section{Task 1: Documentation}
+Insert your contribution towards \href{https://www.overleaf.com/read/jqdpgzpynxfh#5e9555}{Osdag Developer/ User manual}. 
+A sample is given below 
+
+\subsection{Directory Structure} \label{sec:directory_structure}
+\begin{forest}
+  for tree={
+    font=\ttfamily,
+    grow'=0,
+    child anchor=west,
+    parent anchor=south,
+    anchor=west,
+    calign=first,
+    edge path={
+      \noexpand\path [draw, \forestoption{edge}]
+      (!u.south west) +(7.5pt,0) |- node[fill,inner sep=1.25pt] {} (.child anchor)\forestoption{edge label};
+    },
+    before typesetting nodes={
+      if n=1
+        {insert before={[,phantom]}}
+        {}
+    },
+    fit=band,
+    before computing xy={l=15pt},
+  }
+[Osdag
+  [osdagMainPage.py]
+  [Common.py]
+  [ResourceFiles
+    [images]
+    [last\_designs]
+    [....]
+  ]
+  [design\_type]
+  [\text{design\_report}]
+  [cad]
+  [gui]
+]
+\end{forest}\\
+\textbf{Program Start Calls}
+The main entry point for the program is \codeword{osdagMainPage.py}. To start the program, open the Osdag folder and start the terminal with that path, execute the following command from the project root:
+\begin{lstlisting}[language=bash]
+  $ python osdagMainPage.py
+\end{lstlisting}
+

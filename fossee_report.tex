@@ -1,0 +1,90 @@
+\documentclass[12pt,a4paper]{report}
+
+% Packages
+\usepackage[hmargin=3cm,vmargin=3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{array}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage{color}
+\usepackage{ragged2e}
+\usepackage[nottoc]{tocbibind}
+\usepackage{setspace} % For line spacing
+\usepackage{titlesec} % For chapter title formatting
+\usepackage{tocloft} % For TOC formatting
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{pdfpages}
+\usepackage{forest}
+
+
+
+% Define Python syntax highlighting
+\lstdefinestyle{PythonStyle}{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue}\bfseries,
+    stringstyle=\color{red},
+    commentstyle=\color{gray}\itshape,
+    backgroundcolor=\color{lightgray!20},
+    frame=single,
+    showstringspaces=false,
+    breaklines=true
+}
+
+% Use the style
+\lstset{style=PythonStyle}
+% Define a style for the listings package
+\lstdefinestyle{customstyle}{
+  basicstyle=\ttfamily\color{blue},
+  breaklines=true,
+  escapechar=|
+}
+% Define a new command \codeword for filenames, class names, variable names
+\newcommand{\codeword}[1]{\lstinline[style=customstyle]|#1|}
+
+% Page and Title Formatting
+\geometry{top=1in, bottom=1in, left=1in, right=1in}
+\titleformat{\chapter}[display]
+  {\normalfont\bfseries\huge}{\chaptername\ \thechapter}{20pt}{\Huge}
+\renewcommand{\contentsname}{Table of Contents}
+\setlength{\cftbeforetoctitleskip}{-1em}
+\setlength{\cftaftertoctitleskip}{1em}
+
+% Line Spacing
+\setstretch{1.5}
+
+% Document Begins
+\begin{document}
+
+% Front Matter
+\include{frontmatter/titlepage}
+\include{frontmatter/abstract}
+\include{frontmatter/acknowledgements}
+
+% Table of Contents
+\tableofcontents
+\newpage
+
+% Chapters
+\include{chapters/introduction}
+\include{chapters/screening_task}
+\include{chapters/internship_task1}
+\include{chapters/internship_task2}
+% \include{chapters/internship_task3} 
+% Repeat as per tasks
+\include{chapters/conclusions}
+
+% Appendices
+\appendix
+\include{chapters/appendix}
+
+% References
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}
