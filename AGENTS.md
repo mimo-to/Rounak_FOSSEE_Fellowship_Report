@@ -12,7 +12,8 @@
 | Date / Step | Status | Description | Files Modified |
 | :--- | :--- | :--- | :--- |
 | **Setup** | Completed | Created `notes/` directory and `AGENTS.md` tracking log. | `notes/README.md`, `AGENTS.md` |
-| **Step 1** | Completed | Updated `frontmatter/titlepage.tex` with student (Rounak Hati) and mentor details. | `frontmatter/titlepage.tex`, `AGENTS.md` |
+| **Step 1** | Completed | Updated `frontmatter/titlepage.tex` with student details (Rounak Hati - 3rd Year Student, Integrated M.Tech (CSE - Artificial Intelligence), Department of CSE, VIT Bhopal). | `frontmatter/titlepage.tex`, `notes/anushka_bajpai_reference.md`, `AGENTS.md` |
+| **Acknowledgements** | Completed | Updated `frontmatter/acknowledgements.tex` with full acknowledgments text and updated mentors (Nidhi Khare, Aditya Donde, M Suhail). | `frontmatter/acknowledgements.tex`, `AGENTS.md` |
 | **Step 2** | Completed | Created `.gitignore` file to exclude LaTeX build artifacts and editor files. | `.gitignore`, `AGENTS.md` |
 
 ---
