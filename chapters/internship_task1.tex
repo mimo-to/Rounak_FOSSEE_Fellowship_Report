@@ -1,79 +1,69 @@
-\chapter{Internship Task 1 Title}
+\chapter{Internship Task 1 --- Development of Analysis Progress Logger and Interactive Loading Popup}
+
 \section{Task 1: Problem Statement}
-Define the problem for the first task undertaken.
+In the plate-girder bridge module of Osdag, the \codeword{design()} method previously ran as a single monolithic function. During execution, the user interface only displayed a static loading spinner (\codeword{ModernLoadingDialog}) with fixed delays.
+
+This approach presented several operational issues:
+\begin{itemize}
+    \item \textbf{Lack of Execution Feedback}: Users received no information about which stage of calculation was currently running (e.g., input validation, grillage setup, load combination, or structural solver execution).
+    \item \textbf{No Live Log Streaming}: Backend \codeword{print()} output and solver status messages were buffered and only displayed after the full design cycle finished.
+    \item \textbf{Inability to Cancel Analysis}: If an analysis froze or took too long due to large load combinations, the user could not interrupt the process without forcibly terminating the application.
+\end{itemize}
+
+The objective of this task was to refactor the plate-girder design pipeline into a structured 14-stage execution sequence, create a centralized logging manager (\codeword{BridgeLogger}), implement an interactive progress dialog (\codeword{AnalysisProgressDialog}) with a live log console and a "Stop Analysis" button, and establish a thread-safe cancellation mechanism.
 
 \section{Task 1: Tasks Done}
-Describe the methodologies, processes, and implementations. Include figures and tables. 
 
-\section{Task 1: Python Code}
-Include codes developed during your internship. Give a proper description. Example is given here. 
-This section presents a Python script for designing a beam-to-column connection using the Osdag framework. The script performs calculations based on user-defined parameters like beam section, column section, and applied shear load. It automates the design process, ensuring compliance with Indian Standards (IS) codes.
+\subsection{Pipeline Architecture and Integration}
+The monolithic \codeword{design()} method in \codeword{plategirderbridge.py} was refactored into 14 distinct execution stages. Each stage is executed through a wrapper method, \codeword{_run_stage()}, which handles progress logging and checks for user cancellation before beginning work.
 
-\subsection{Description of the Script}
-The script is structured as follows:
+The 14 stages implemented in the pipeline are:
+\begin{enumerate}
+    \item \textbf{Stage 1 (Input Validation)}: Runs \codeword{_validate_inputs()} to verify mandatory parameters (span length, carriageway width, girder count, girder spacing). Fails early with a clear \codeword{ValueError} if parameters are missing or non-positive.
+    \item \textbf{Stage 2 (Bridge Layout Solving)}: Runs \codeword{_solve_bridge_layout()} to convert dimensions into internal units and initialize the working dictionary.
+    \item \textbf{Stage 3 (Grillage Setup)}: Runs \codeword{_stage_grillage_setup()} to construct grillage DTOs and set up the structural grid.
+    \item \textbf{Stage 4A (Dead Load Application)}: Applies dead load cases to the grillage model.
+    \item \textbf{Stage 4B (Live Load Application)}: Applies live load vehicle positions.
+    \item \textbf{Stage 4C (Wind Load Application)}: Applies wind loads. Includes an early return guard if wind speed is set to zero.
+    \item \textbf{Stage 4D (Temperature Load Application)}: Applies thermal loads. Includes an early return guard if temperature load is zero.
+    \item \textbf{Stage 4E (Seismic Load Application)}: Applies seismic forces based on zone parameters.
+    \item \textbf{Stage 4F (Load Combination Envelope)}: Generates ULS and SLS load combinations.
+    \item \textbf{Stage 4G (Structural Analysis)}: Executes grillage analysis and extracts force envelopes.
+    \item \textbf{Stage 5 (Girder Design Checks)}: Computes demand-capacity ratios (DCR) for flexure, shear, and buckling.
+    \item \textbf{Stage 6 (Deck Slab Design)}: Performs transverse deck slab design calculations.
+    \item \textbf{Stage 7 (Transverse Member Design)}: Designs cross-bracing and end diaphragm members.
+    \item \textbf{Stage 8 (3D CAD Generation)}: Prepares CAD parameters and generates 3D component geometry before freezing output results.
+\end{enumerate}
+
+\subsection{Centralized Logger and Inter-Process Communication}
+A central logger class, \codeword{BridgeLogger}, was implemented in \codeword{logger.py} as a singleton. It is kept independent of PyQt so that core engineering modules can run headlessly.
+
+Key elements of the logging system include:
 \begin{itemize}
-    \item **Input Parameters**: The user specifies the beam and column sections, applied shear load, and bolt properties.
-    \item **Design Calculations**: The program computes the number of bolts required, their arrangement, and verifies the adequacy of the end plate and bolt group.
-    \item **Output**: Results include the number of bolts, their layout, and adequacy checks for the connection components.
+    \item \textbf{Stage Mapping (\codeword{STAGE_MAP})}: Defines a dictionary mapping each stage ID (e.g., \codeword{"1"}, \codeword{"4A"}, \codeword{"8"}) to its display name and progress percentage.
+    \item \textbf{Callback Subscriptions}: UI components register callback functions via \codeword{add_callback()} to receive formatted log messages \codeword{(message, level)}.
+    \item \textbf{Progress Wire Protocol}: Emits progress updates using the format \codeword{__progress__N} under the \codeword{"progress"} channel, allowing UI progress bars to update smoothly.
+    \item \textbf{Stdout Redirection}: A helper class, \codeword{LoggerStdoutRedirector}, intercepts standard output (\codeword{sys.stdout}) during execution so that standard \codeword{print()} statements are routed to the log stream.
+    \item \textbf{Global Event Filter}: An \codeword{InputBlockerFilter} is attached to the \codeword{QApplication} instance during execution to swallow mouse and keyboard events on the main window while the progress popup is active.
 \end{itemize}
 
-\subsection{Python Code}
-The Python script is shown below. Each section is commented for clarity.
+\subsection{User-Triggered Cancellation Framework}
+The cancellation mechanism allows users to safely stop an ongoing analysis without crashing the application. The workflow operates as follows:
+\begin{enumerate}
+    \item When the user clicks the "Stop Analysis" button on the popup dialog, a shared \codeword{multiprocessing.Event} object (\codeword{cancel_event}) is set.
+    \item Before starting each stage (and at key loops within heavy functions like grillage analysis), \codeword{bridge_logger.check_cancel()} evaluates the registered cancel event.
+    \item If the event is set, \codeword{check_cancel()} raises a \codeword{RuntimeError("Analysis cancelled by user")}.
+    \item The exception propagates to \codeword{common_design_func} in \codeword{template_page.py}, which catches the error, logs a warning message, bypasses 3D CAD rendering, and enters \codeword{_finish_loading()} to unblock the main window and restore the cursor.
+\end{enumerate}
 
-\begin{lstlisting}[language=Python, caption={Beam-to-Column Connection Design in Osdag}, label={lst:beam_connection}, basicstyle=\ttfamily\footnotesize, frame=single, numbers=left, breaklines=true]
-%--------------------begin code-------------
+\subsection{Algorithmic Flow of Analysis Pipeline}
+The overall control flow, logger routing, and cancellation path are summarized in the flowchart below:
 
-import os
-import sys
-import math
-from osdag.design_shear import ShearConnection
-from osdag.connection_geometry import ConnectionGeometry
-
-# Input parameters
-beam_section = "ISMB 300"  # Beam section
-column_section = "ISWB 500"  # Column section
-load = 250  # Shear load in kN
-bolt_diameter = 16  # Diameter of bolts in mm
-bolt_grade = 8.8  # Grade of bolts
-
-# Connection design
-connection = ShearConnection(
-    beam_section, column_section, load, bolt_diameter, bolt_grade
-)
-connection.calculate_bolt_group()
-connection.verify_end_plate()
-connection.verify_bolt_strength()
-
-# Output results
-print("Number of bolts required:", connection.number_of_bolts)
-print("Bolt arrangement (rows x columns):", connection.bolt_arrangement)
-print("End plate adequacy:", connection.end_plate_adequacy)
-print("Bolt group adequacy:", connection.bolt_group_adequacy)
-
-%-------------------- end code ---------------
-\end{lstlisting}
-
-\subsection{Explanation of the Code}
-\begin{itemize}
-    \item **Line 1-5**: Imports necessary libraries and Osdag modules for design calculations.
-    \item **Line 7-11**: Defines the input parameters, including the beam and column sections, applied load, and bolt properties.
-    \item **Line 13-18**: Creates a \texttt{ShearConnection} object and performs design calculations for the bolt group, end plate, and bolt strength.
-    \item **Line 20-23**: Prints the results, including the number of bolts, bolt arrangement, and adequacy checks for the connection components.
-\end{itemize}
-
-\subsection{Full code}
-\lstinputlisting[language=Python]{codes/beam_to_column_connection.py}
-
-
-
-\section{Task 1: Documentation}
-Insert your contribution towards \href{https://www.overleaf.com/read/jqdpgzpynxfh#5e9555}{Osdag Developer/ User manual}. 
-A sample is given below 
-
-\subsection{Directory Structure} \label{sec:directory_structure}
+\begin{figure}[H]
+\centering
 \begin{forest}
   for tree={
-    font=\ttfamily,
+    font=\ttfamily\small,
     grow'=0,
     child anchor=west,
     parent anchor=south,
@@ -91,23 +81,191 @@ A sample is given below
     fit=band,
     before computing xy={l=15pt},
   }
-[Osdag
-  [osdagMainPage.py]
-  [Common.py]
-  [ResourceFiles
-    [images]
-    [last\_designs]
-    [....]
+[User Triggers Design
+  [InputBlockerFilter Installed (Block Main UI)]
+  [BridgeLogger.analysis\_start()]
+  [Stage Execution Loop (14 Stages)
+    [Check Cancel Poller (Raises RuntimeError if Stopped)]
+    [Emit Stage Start \& Progress (\_\_progress\_\_N)]
+    [Execute Core Stage Logic]
+    [Emit Stage Complete]
   ]
-  [design\_type]
-  [\text{design\_report}]
-  [cad]
-  [gui]
+  [Freezes Output Dictionary \& Emits Complete]
+  [Clean Cleanup \& Unblock Main UI]
 ]
-\end{forest}\\
-\textbf{Program Start Calls}
-The main entry point for the program is \codeword{osdagMainPage.py}. To start the program, open the Osdag folder and start the terminal with that path, execute the following command from the project root:
-\begin{lstlisting}[language=bash]
-  $ python osdagMainPage.py
+\end{forest}
+\caption{Algorithmic Flow of 14-Stage Execution Pipeline and Logger Control}
+\label{fig:pipeline_flowchart}
+\end{figure}
+
+\subsection{User Interface Integration}
+The progress popup dialog (\codeword{AnalysisProgressDialog}) was integrated to display real-time feedback during execution. It features a custom animated spinner (\codeword{_SpinnerLabel}), a stage status label, a 6px progress bar, a read-only log console with smart auto-scrolling, and a "Stop Analysis" button.
+
+Additionally, the bottom log dock (\codeword{log_dock.py}) subscribes to \codeword{BridgeLogger} callbacks, updating its window title with the progress percentage and streaming log entries in real time.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{figures/Loading_popup.png}
+    \caption{Interactive Analysis Progress Dialog showing Stage Status, Progress Bar, and Stop Button}
+    \label{fig:loading_popup}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/Logger.png}
+    \caption{Log Dock displaying Real-Time Streaming Output and Title Bar Progress Percentage}
+    \label{fig:log_dock}
+\end{figure}
+
+\section{Task 1: Python Code}
+
+\subsection{Description of the Script}
+The implementation updates the core design execution engine across five modules in the Osdag Bridge codebase:
+\begin{itemize}
+    \item \textbf{Stage Orchestration}: \codeword{plategirderbridge.py} encapsulates the 14-stage \codeword{design()} pipeline, \codeword{_run_stage()} wrapper, and \codeword{_validate_inputs()} fast-fail routine.
+    \item \textbf{Central Logger}: \codeword{logger.py} defines the \codeword{BridgeLogger} singleton, \codeword{STAGE_MAP} stage definition dictionary, and callback routing logic.
+    \item \textbf{Progress Dialog}: \codeword{loading_popup.py} defines the \codeword{AnalysisProgressDialog} widget, IPC queue consumer, and cancellation button signal handler.
+    \item \textbf{Log Dock}: \codeword{log_dock.py} implements real-time log streaming and title bar percentage formatting.
+    \item \textbf{Lifecycle Manager}: \codeword{template_page.py} implements \codeword{LoggerStdoutRedirector}, \codeword{InputBlockerFilter}, and analysis lifecycle management.
+\end{itemize}
+
+\subsection{Python Code}
+The key Python code implementations across all five touched files are presented below:
+
+\begin{lstlisting}[language=Python, caption={Stage Execution Wrapper and Fast-Fail Validation in plategirderbridge.py}, label={lst:run_stage}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+def _run_stage(self, stage_num, func, *args, **kwargs):
+    """Executes a design stage with progress logging and cancel verification."""
+    bridge_logger.check_cancel()
+    bridge_logger.stage_start(stage_num)
+    result = func(*args, **kwargs)
+    bridge_logger.stage_complete(stage_num)
+    return result
+
+def _validate_inputs(self):
+    """Fast-fail input parameter validation prior to model solving."""
+    mandatory_fields = ['span_length', 'carriageway_width', 'num_girders', 'girder_spacing']
+    for field in mandatory_fields:
+        val = getattr(self, field, None)
+        if val is None or val <= 0:
+            raise ValueError(f"Mandatory parameter '{field}' is missing or non-positive.")
 \end{lstlisting}
 
+\begin{lstlisting}[language=Python, caption={Centralized Cancel Polling and Progress Protocol in logger.py}, label={lst:logger_cancel}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+STAGE_MAP = {
+    "1": ("1", "INPUT VALIDATION"),
+    "2": ("2", "BRIDGE LAYOUT SOLVING"),
+    "3": ("3", "GRILLAGE SETUP"),
+    "4A": ("4A", "DEAD LOAD APPLICATION"),
+    "4B": ("4B", "LIVE LOAD APPLICATION"),
+    "4C": ("4C", "WIND LOAD APPLICATION"),
+    "4D": ("4D", "TEMPERATURE LOAD APPLICATION"),
+    "4E": ("4E", "SEISMIC LOAD APPLICATION"),
+    "4F": ("4F", "LOAD COMBINATION ENVELOPE"),
+    "4G": ("4G", "STRUCTURAL ANALYSIS"),
+    "5": ("5", "GIRDER DESIGN CHECKS"),
+    "6": ("6", "DECK SLAB DESIGN"),
+    "7": ("7", "TRANSVERSE MEMBER DESIGN"),
+    "8": ("8", "3D CAD GENERATION"),
+}
+
+def check_cancel(self):
+    """Polls registered cancellation sources and raises exception if cancelled."""
+    for poller in self._cancel_pollers:
+        try:
+            if poller():
+                self._cancelled = True
+                break
+        except Exception:
+            pass
+    if self._cancelled:
+        self._cancelled = False
+        raise RuntimeError("Analysis cancelled by user")
+
+def stage_progress(self, stage_idx):
+    """Emits progress percentage via wire protocol."""
+    total_stages = len(STAGE_MAP)
+    pct = int((stage_idx / total_stages) * 100)
+    self._emit(f"__progress__{pct}", "progress")
+\end{lstlisting}
+
+\begin{lstlisting}[language=Python, caption={Inter-Process Log Stream Handler in loading\_popup.py}, label={lst:handle_message}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+def handle_message(self, msg, level):
+    """Processes incoming log messages and progress updates for the popup dialog."""
+    if level == "progress":
+        try:
+            pct = int(msg.replace("__progress__", ""))
+            self._progress.setValue(pct)
+        except ValueError:
+            pass
+        return
+
+    color = self._COLOR_MAP.get(level, "#888888")
+    escaped_msg = html.escape(msg)
+    formatted_html = f'<span style="color:{color}; white-space:pre;">{escaped_msg}</span><br>'
+    
+    scrollbar = self._log.verticalScrollBar()
+    at_bottom = scrollbar.value() >= (scrollbar.maximum() - 15)
+    
+    self._log.moveCursor(QTextCursor.End)
+    self._log.insertHtml(formatted_html)
+    
+    if at_bottom:
+        scrollbar.setValue(scrollbar.maximum())
+\end{lstlisting}
+
+\begin{lstlisting}[language=Python, caption={Stdout Redirection and Main Window Event Blocker in template\_page.py}, label={lst:redirector}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+class LoggerStdoutRedirector:
+    """Redirects standard output print statements to the BridgeLogger instance."""
+    def __init__(self, logger, level="info"):
+        self.logger = logger
+        self.level = level
+
+    def write(self, message):
+        if message and message.strip():
+            self.logger.log(message.strip(), self.level)
+
+    def flush(self):
+        pass
+
+class InputBlockerFilter(QObject):
+    """Global Qt event filter to block user interactions during execution."""
+    def eventFilter(self, obj, event):
+        if event.type() in (QEvent.MouseButtonPress, QEvent.KeyPress):
+            return True
+        return super().eventFilter(obj, event)
+\end{lstlisting}
+
+\begin{lstlisting}[language=Python, caption={Log Dock Streaming and Title Bar Percentage Handler in log\_dock.py}, label={lst:log_dock_stream}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+def append_log(self, text, level="info"):
+    """Appends log entries to dock and updates window title progress percentage."""
+    if level == "progress":
+        try:
+            pct = int(text.replace("__progress__", ""))
+            self.setWindowTitle(f"Log Window -- Analysing... {pct}%")
+        except ValueError:
+            pass
+        return
+        
+    self._log_view.append_text(text, level)
+\end{lstlisting}
+
+\subsection{Explanation of the Code}
+\begin{itemize}
+    \item \textbf{Listing 3.1 (\codeword{_run_stage} and \codeword{_validate_inputs})}: Acts as a wrapper for each calculation step in \codeword{plategirderbridge.py}. Before calling the stage function \codeword{func}, it invokes \codeword{bridge_logger.check_cancel()} to determine if the user requested cancellation. If no cancel request exists, it logs the stage start marker, executes the function, logs stage completion, and returns the result. \codeword{_validate_inputs()} performs fast-fail validation on mandatory bridge parameters.
+    \item \textbf{Listing 3.2 (\codeword{STAGE_MAP}, \codeword{check_cancel}, \codeword{stage_progress})}: In \codeword{logger.py}, \codeword{STAGE_MAP} defines the ordered stage dictionary. \codeword{check_cancel()} iterates through all registered cancellation pollers (such as the multiprocessing event from the UI dialog). If any poller returns \codeword{True}, it sets the internal \codeword{_cancelled} flag and raises a \codeword{RuntimeError}. The \codeword{stage_progress()} method converts the stage index into a percentage integer ($0$--$100$) dynamically based on \codeword{len(STAGE_MAP)} and emits it using the \codeword{__progress__N} wire protocol string.
+    \item \textbf{Listing 3.3 (\codeword{handle_message})}: In \codeword{loading_popup.py}, this method parses incoming log payload items. If the message level is \codeword{"progress"}, it extracts the percentage value and updates the \codeword{QProgressBar}. For log messages, it maps the level to an appropriate text color, HTML-escapes special characters, appends the line to the text view, and performs smart auto-scrolling.
+    \item \textbf{Listing 3.4 (\codeword{LoggerStdoutRedirector} and \codeword{InputBlockerFilter})}: In \codeword{template_page.py}, \codeword{LoggerStdoutRedirector} captures standard backend \codeword{print()} output and routes it to \codeword{BridgeLogger}. \codeword{InputBlockerFilter} is installed on \codeword{QApplication} during execution to swallow mouse and keyboard events on the main window.
+    \item \textbf{Listing 3.5 (\codeword{append_log})}: In \codeword{log_dock.py}, parses \codeword{__progress__N} wire protocol strings to update the log dock window title dynamically (e.g., \codeword{"Log Window -- Analysing... 45\%"}), while streaming text entries to the log console.
+\end{itemize}
+
+\section{Task 1: Documentation}
+The primary documentation contributed for this task comprises the technical specifications added to the \textbf{Osdag Developer Manual} for the analysis progress logging engine, inter-process communication protocol, and interactive loading popup. The development of the \codeword{BridgeLogger} singleton and 14-stage execution pipeline in \codeword{plategirderbridge.py} serves as an authoritative reference for multi-stage tracking in Osdag bridge modules.
+
+\begin{itemize}
+    \item \textbf{Module Structure and Integration}: The documentation defines the clear architectural boundary between core solvers (\codeword{plategirderbridge.py}, \codeword{logger.py}) and GUI components (\codeword{loading_popup.py}, \codeword{log_dock.py}, \codeword{template_page.py}), ensuring headless testability and modular maintenance.
+    \item \textbf{Ensuring Transparency}: The logger provides a step-by-step breakdown of execution stages during bridge design. Users and developers can view real-time log output and progress percentages in \codeword{AnalysisProgressDialog} and \codeword{log_dock}, making solver execution transparent.
+    \item \textbf{Code Verification and Extensibility}: The documentation details the dynamic stage mapping mechanism in \codeword{logger.py}. To add a new calculation stage in future modules, developers register the stage key and title in \codeword{STAGE_MAP} and invoke it via \codeword{self._run_stage()}. Progress percentages ($pct = \text{idx} / \text{total} \times 100$) scale dynamically based on \codeword{len(STAGE_MAP)}, updating the UI progress bar automatically without requiring any modifications to PyQt code.
+    \item \textbf{Internal Documentation}: The Python modules are documented with inline comments and a thread-safe callback system. This provides developers with immediate context for backend-to-UI message routing, stdout redirection via \codeword{LoggerStdoutRedirector}, and exception safety during user-triggered cancellation.
+\end{itemize}
+
+Together, the developer manual updates and well-commented code form a comprehensive documentation package that ensures the Analysis Progress Logger and Loading Popup framework is reliable, verifiable, and easy to maintain.

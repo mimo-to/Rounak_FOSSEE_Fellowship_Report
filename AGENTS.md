@@ -16,6 +16,7 @@
 | **Acknowledgements** | Completed | Converted `frontmatter/acknowledgements.tex` from bulleted list to standard indented prose paragraphs. Mentors updated to Nidhi Khare, Aditya Donde, M. Suhail. | `frontmatter/acknowledgements.tex`, `AGENTS.md` |
 | **Step 2** | Completed | Created `.gitignore` file to exclude LaTeX build artifacts and editor files. | `.gitignore`, `AGENTS.md` |
 | **Chapter 2** | Completed | Updated `chapters/screening_task.tex` following all constraints. Fixed non-ASCII `²` in `codes/custom_load_canvas.py` to resolve LaTeX UTF-8 build error, and updated `chapters/introduction.tex` float specifiers from `[h]` to `[H]`. | `chapters/screening_task.tex`, `codes/custom_load_canvas.py`, `chapters/introduction.tex`, `AGENTS.md` |
+| **Chapter 3** | Completed | Updated `chapters/internship_task1.tex` with Section 3.4 formatted in clean reference bulleted points (Intro + Module Structure & Integration, Ensuring Transparency, Code Verification & Extensibility, Internal Documentation + Concluding Summary) with zero standalone directory tree diagrams. | `chapters/internship_task1.tex`, `AGENTS.md` |
 | **Reference Upgrade** | Completed | Analyzed Nishi Kant Mandal report (`notes/nishi_kant_mandal_reference.md`). Set as primary structural context for all upcoming internship task chapters (Task -> Problem Statement -> Tasks Done with Flowcharts -> Python Code Snippets & Full Code -> Documentation -> Structured Conclusion Tables). | `notes/nishi_kant_mandal_reference.md`, `AGENTS.md` |
 
 ---

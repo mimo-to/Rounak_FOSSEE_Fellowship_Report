@@ -1,0 +1,63 @@
+
+
+**Feature:** 14-stage design pipeline with progress logging, cancel support, and loading popup.
+
+### Files Changed
+
+#### `plategirderbridge.py`
+- Replaced the monolithic `design()` implementation with a structured **14-stage execution pipeline**.
+- Added `_run_stage()` wrapper to standardize stage execution.
+- Introduced **cancel checkpoints** between stages for safe interruption.
+
+#### `logger.py`
+- Added a new **BridgeLogger** singleton for centralized logging.
+- Introduced `STAGE_MAP` for stage-to-progress mapping.
+- Added callback registration for UI updates.
+- Implemented cancel pollers and progress tracking.
+
+#### `loading_popup.py`
+- Implemented `AnalysisProgressDialog`.
+- Added:
+  - Progress bar
+  - Current stage label
+  - log panel
+  - Stop/Cancel button
+- Uses queue-based IPC for thread-safe communication.
+
+#### `log_dock.py`
+- Connected the dock to `BridgeLogger`.
+- Added:
+  - log streaming
+  - Scrolling
+  - Progress percentage in the title bar
+
+#### `template_page.py`
+- Added `LoggerStdoutRedirector` to capture backend `print()` output.
+- Added `InputBlockerFilter` to prevent UI interaction during analysis.
+- Implemented cancel-aware exception handling and cleanup flow.
+
+### Result
+
+The analysis workflow now runs through a structured **14-stage pipeline** with:
+
+- progress tracking
+- Live log streaming
+- User-triggered cancellation
+- Loading popup integration
+- UI blocking during execution
+- Safe cleanup and exception handling
+
+
+
+
+
+
+
+and the pr is - https://github.com/Aditya-Donde/OsdagBridge/pull/104
+code files are given in the code directory but as those are not new file so u should take the things from the raw git diff file ok - notes\CHAPTER-3\diffs_for_chapter3
+
+and if u need the full file for understanding just tell me ok 
+
+
+and follow the pattern from these reports ok as there would be many of the this things liek fowchart and all ok u got it nah 
+- folow the reference as tolf ok 
