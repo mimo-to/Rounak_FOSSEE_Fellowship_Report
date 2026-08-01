@@ -1,0 +1,95 @@
+## Design Check Tab UI + Custom Load 2D/3D Visualization (Tasks 2 & 3)
+
+## Demo
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/16b1b26f-756d-46fe-83e2-8f02fc59e150">
+    Click to Watch Demo
+  </a>
+</p>
+
+## Overview
+This PR closes Tasks 2 and 3 of the OsdagBridge UI screening task, targeting `Nidhikhare12/OsdagBridge` on branch `screening-task-ui`. 
+
+Task 2 implements the Design Check tab in the Steel Design dialog with all 8 IS 800:2007 / IRC structural checks, live DCR computation, rendered equations, and visual utilization bars. 
+
+Task 3 replaces the static placeholder in the Custom Load tab with a real-time 2D CAD canvas and a full 3D OpenGL bridge scene, both updating dynamically as input values change.
+
+## Changes
+
+### Task 2: Design Check UI
+* **`src/osdagbridge/core/utils/design_checks.py`**: Pure calculation module separated from the UI layer. Implements 8 structural checks (Flexure, Shear, Interaction, LTB, Longitudinal & Transverse Shear, Fatigue, Stress Limitation, Deflection). Uses a `_dynamic_modifier` to scale results by member and load combination natively.
+* **`steel_design_check.py`**: Completely rewritten. Each check card now displays rendered equations (Qt RichText HTML), typed units, DCR labels, a `UtilizationBar`, and a `StatusBadge`. Added a summary bar for aggregate pass/fail counts.
+* **`steel_design.py` & `output_dock.py`**: Wired the data pipeline. `output_dock.py` assembles `bridge_data` and pushes live updates to the check tab upon member/load combo changes without requiring dialog reloads.
+
+### Task 3: Custom Load Visualization
+* **`custom_load_canvas.py`**: New QGraphicsView-based 2D CAD canvas supporting Cross-Section and Elevation views. Renders scalable point, line, and area loads. Features auto-scaling, mouse-wheel zoom, and stable fit-to-view logic.
+* **`custom_load_canvas_3d.py`**: New `pyqtgraph.opengl` 3D scene rendering concrete slabs, girders, and dynamic load geometry using numpy float32 arrays. Includes a 3-strike failure tolerance to show a fallback UI instead of crashing.
+* **`custom_load_tab.py`**: Layout updated with a QSplitter. Added QButtonGroup toggles for 2D/3D switching, debounced input fields (100ms QTimer), dynamic magnitude fields, and a "Save Diagram" PNG export tool.
+
+### UI Widgets & Refinements
+* **`status_badge.py`**: New fixed-size QLabel widget with pass, fail, and neutral stylesheet states.
+* **`utilization_bar.py`**: New progress bar widget that fills based on DCR ratio and turns red when exceeding 1.0.
+* **`input_dock.py`**: Fixed signal hygiene. Replaced the fragile `try/except disconnect()` block on the Design button with `type=Qt.UniqueConnection`. This ensures the slot fires exactly once during dialog reloads, preventing silent `TypeError` swallowing and duplicate payload pushes.
+* **`rolled_section_preview.py`**: Implemented minor code improvements to the UI.
+* **`bridge_geometry.py`**: Removed noisy stdout debug prints to keep production logs clean.
+
+### Dependencies
+* **`requirements.txt`**: Added `pyqtgraph>=0.13.0` and `PyOpenGL>=3.1.0` (treated as optional at runtime, 3D button degrades gracefully if unavailable).
+
+## Testing
+* All 8 design checks compute correct DCR values under default and modified bridge data.
+* Check cards update correctly when member or load combination changes, without reopening the dialog.
+* 2D canvas renders point, line, and area loads correctly in both cross-section and elevation modes.
+* Zoom, pan, resize, and fit-to-view behave correctly on the 2D canvas.
+* 3D scene renders all three load types cleanly without geometry overlap.
+* Save Diagram exports a clean PNG of the current 2D canvas state.
+* 3D button disables gracefully when OpenGL is unavailable (no crash, no traceback).
+* Steel Design dialog opens and closes cleanly, confirming no duplicate signal firing via `Qt.UniqueConnection`.
+
+
+
+
+
+and - 
+
+
+
+
+Thanks for the review and feedback @Nidhikhare12,
+
+### 1. Custom Load Bonus Views (Already Implemented)
+To clarify, both the Elevation View and the 3D View are already implemented within the Custom Load tab.
+* The **Cross-Section** and **Elevation** views are handled by `custom_load_canvas.py` and are toggleable via buttons at the top of the canvas panel.
+* The **3D view** is implemented in `custom_load_canvas_3d.py` utilizing pyqtgraph and OpenGL.
+* All three views update dynamically as input values change. The 3D functionality degrades gracefully to a fallback label if OpenGL drivers are unavailable on the host machine.
+
+### 2. Demo Video
+I have attached a demo video that walks through all the views in action:
+https://drive.google.com/file/d/1suVXjv4pNV4HnTtqkGliDL42Fq0BYs3H/view?usp=sharing
+
+### 3. Why 12 Files Changed
+I appreciate the note on `design_checks.py`. Adding it was essential to cleanly decouple the calculation logic from the UI. Here is the complete technical reasoning for all file modifications, including the specific fixes applied to `input_dock.py`:
+
+**New Files (Separation of Concerns & Custom Widgets)**
+* **`design_checks.py`**: Created to completely separate all IS 800/IRC calculation logic from the UI layer for Task 2.
+* **`custom_load_canvas.py`**: New widget handling all 2D CAD rendering for cross-section and elevation views.
+* **`custom_load_canvas_3d.py`**: New widget handling the 3D OpenGL scene.
+* **`status_badge.py`**: New reusable widget for PASS/FAIL/neutral state display, used across all 8 design check cards.
+* **`utilization_bar.py`**: New reusable widget rendering a colored progress bar tied to the DCR ratio, shared across all check cards.
+
+**Core Target Files (Task Requirements)**
+* **`steel_design_check.py`**: Completely rewritten to replace the empty QTextEdit placeholders with rendered equation cards, DCR labels, utilization bars, and status badges.
+* **`steel_design.py`**: Needed to store a reference to `check_tab` and wire the data pipeline from `input_dock` into both the Details and Design Check tabs upon dialog open.
+* **`custom_load_tab.py`**: Core Task 3 file. Replaced the static placeholder frame with a live QGraphicsView canvas, view toggle buttons, 3D canvas stack, splitter layout, and debounced input-to-visualization wiring.
+
+**Bug Fixes & Cleanups**
+* **`input_dock.py`**: Fixed signal hygiene on the Design button. Replaced the fragile `try/except disconnect` pattern with `type=Qt.UniqueConnection` to prevent duplicate slot fires during dialog reloads. This was causing a silent `TypeError` on every second dialog open, which I identified while wiring the design check tab.
+* **`rolled_section_preview.py`**: Minor fix. Replaced `QFont(self.font())` with `QFont(self._brand_font_family, 9)` to eliminate a Qt font inheritance warning that appeared in the console.
+* **`bridge_geometry.py`** *(optional change)*: Removed a debug print loop (`for c in self._components: print(...)`) to resolve terminal log bloat during class instantiation.
+
+**Dependencies**
+* **`requirements.txt`**: Added `pyqtgraph` and `PyOpenGL` as dependencies for the 3D view.
+
+> **Note:** In an earlier commit, I mistakenly removed the docstring from `open_steel_design` in `output_dock.py`. It has been restored in the latest commit.
+
+Let me know if further clarification is needed on any of these points.

@@ -1,0 +1,1056 @@
+diff --git a/src/osdagbridge/desktop/ui/dialogs/tabs/sub_tabs/loading/custom_load_tab.py b/src/osdagbridge/desktop/ui/dialogs/tabs/sub_tabs/loading/custom_load_tab.py
+index aa53fb952..929c7965f 100644
+--- a/src/osdagbridge/desktop/ui/dialogs/tabs/sub_tabs/loading/custom_load_tab.py
++++ b/src/osdagbridge/desktop/ui/dialogs/tabs/sub_tabs/loading/custom_load_tab.py
+@@ -1,4 +1,4 @@
+-from PySide6.QtCore import Qt, QSize
++from PySide6.QtCore import Qt, QSize, QTimer
+ from PySide6.QtGui import QDoubleValidator
+ from PySide6.QtWidgets import (
+     QCheckBox,
+@@ -17,23 +17,29 @@
+     QHeaderView,
+     QVBoxLayout,
+     QWidget,
++    QButtonGroup,
++    QSplitter,
+ )
+ 
+ from osdagbridge.desktop.ui.dialogs.tabs.common import apply_field_style
+ from osdagbridge.desktop.ui.dialogs.custom_messagebox import CustomMessageBox, MessageBoxType
+ from osdagbridge.core.bridge_types.plate_girder.ui_fields_additional_input import CUSTOM_LOAD_TAB_SCHEMA
++from osdagbridge.desktop.ui.widgets.custom_load_canvas import CustomLoadCanvas
+ 
+ 
+ class CustomLoadTab(QWidget):
+ 
++    # initialize custom load tab widget and load saved load list items
+     def __init__(self, owner):
+         super().__init__(owner)
+         self.owner = owner
+         self.custom_load_items = getattr(owner, "custom_load_items", [])
+         owner.custom_load_items = self.custom_load_items
+         self.schema = CUSTOM_LOAD_TAB_SCHEMA
++        self._editing_load_data = None
+         self._build_ui()
+ 
++    # build all layout components, scroll areas, tables, cards, and signals
+     def _build_ui(self):
+         owner = self.owner
+         schema = self.schema
+@@ -56,39 +62,209 @@ def _build_ui(self):
+         page_layout.setContentsMargins(8, 8, 8, 8)
+         page_layout.setSpacing(8)
+ 
+-        content_row = QHBoxLayout()
+-        content_row.setContentsMargins(0, 0, 0, 0)
+-        content_row.setSpacing(12)
+-
+         label_style = "font-size: 11px; color: #2a2a2a; background: transparent; border: none;"
+         heading_style = "font-size: 11px; font-weight: 700; color: #1a1a1a; background: transparent; border: none;"
+         
+         label_width = schema.get("label_width", 280)
+         field_width = schema.get("field_width", 140)
++        
++        h_splitter = QSplitter(Qt.Horizontal)
++        h_splitter.setHandleWidth(8)
++        h_splitter.setChildrenCollapsible(False)
+ 
+-        left_column = QVBoxLayout()
+-        left_column.setContentsMargins(0, 0, 0, 0)
+-        left_column.setSpacing(8)
++        left_pane = QWidget()
++        left_pane.setStyleSheet("background: transparent;")
++        left_layout = QVBoxLayout(left_pane)
++        left_layout.setContentsMargins(0, 0, 0, 0)
++        left_layout.setSpacing(10)
+ 
+         diagram = QFrame()
+-        diagram.setMinimumSize(QSize(380, 130))
+-        diagram.setMaximumHeight(130)
++        diagram.setMinimumSize(QSize(400, 300))
+         diagram.setStyleSheet(
+-            "QFrame { border: 1px solid #a0a0a0; border-radius: 4px; background-color: #d0d0d0; }"
++            "QFrame { border: 1px solid #a0a0a0; border-radius: 3px; background-color: #f8f9fa; }"
+         )
+         diagram_layout = QVBoxLayout(diagram)
+-        diagram_layout.setContentsMargins(8, 8, 8, 8)
+-        diagram_label = QLabel("Bridge Geometry\nDiagram")
+-        diagram_label.setAlignment(Qt.AlignCenter)
+-        diagram_label.setStyleSheet(
+-            "font-size: 11px; font-weight: 600; color: #2a2a2a; background: transparent; border: none;"
++        diagram_layout.setContentsMargins(0, 0, 0, 0)
++        
++        # View Toggle Buttons
++        toggle_layout = QHBoxLayout()
++        toggle_layout.setContentsMargins(10, 10, 10, 0)
++        
++        self.btn_cross_section = QPushButton("Cross-Section")
++        self.btn_elevation = QPushButton("Elevation")
++        
++        self.btn_cross_section.setCheckable(True)
++        self.btn_elevation.setCheckable(True)
++        self.btn_cross_section.setChecked(True)
++        
++        self.view_btn_group = QButtonGroup(self)
++        self.view_btn_group.addButton(self.btn_cross_section, 0)
++        self.view_btn_group.addButton(self.btn_elevation, 1)
++        
++        btn_style = """
++            QPushButton {
++                background: #ffffff;
++                border: 1px solid #a0a0a0;
++                border-radius: 4px;
++                padding: 6px 12px;
++                font-size: 11px;
++                font-weight: 600;
++                color: #2a2a2a;
++            }
++            QPushButton:checked {
++                background: #90AF13;
++                border: 1px solid #90AF13;
++                color: #ffffff;
++            }
++        """
++        self.btn_cross_section.setStyleSheet(btn_style)
++        self.btn_elevation.setStyleSheet(btn_style)
++        
++        toggle_layout.addWidget(self.btn_cross_section)
++        toggle_layout.addWidget(self.btn_elevation)
++        toggle_layout.addStretch()
++        
++        diagram_layout.addLayout(toggle_layout)
++        
++        # 2D view with zoom controls
++        canvas_container = QWidget()
++        canvas_container.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
++        canvas_container_layout = QGridLayout(canvas_container)
++        canvas_container_layout.setContentsMargins(0, 0, 0, 0)
++        canvas_container_layout.setSpacing(0)
++
++        self.canvas = CustomLoadCanvas()
++        canvas_container_layout.addWidget(self.canvas, 0, 0)
++    
++        self.zoom_overlay_2d = QWidget()
++        self.zoom_overlay_2d.setObjectName("zoomControls")
++        self.zoom_overlay_2d.setAttribute(Qt.WA_TranslucentBackground)
++        zoom_layout = QVBoxLayout(self.zoom_overlay_2d)
++        zoom_layout.setContentsMargins(0, 15, 15, 0) # Gap from top-right edge
++        zoom_layout.setSpacing(6)
++        zoom_layout.setAlignment(Qt.AlignTop | Qt.AlignRight)
++
++        self.btn_zoom_in = QPushButton("+")
++        self.btn_zoom_out = QPushButton("-")
++        self.btn_zoom_reset = QPushButton("Reset")
++
++        zoom_btn_style = """
++            QPushButton {
++                background: #ffffff;
++                border: 1px solid #c0c0c0;
++                border-radius: 4px;
++                min-width: 32px;
++                max-width: 60px;
++                padding: 6px;
++                font-size: 14px;
++                font-weight: bold;
++                color: #2a2a2a;
++            }
++            QPushButton:hover { background: #f8f9fa; border: 1px solid #90AF13; }
++            QPushButton:pressed { background: #e9ecef; }
++        """
++        self.btn_zoom_in.setStyleSheet(zoom_btn_style)
++        self.btn_zoom_out.setStyleSheet(zoom_btn_style)
++        self.btn_zoom_reset.setStyleSheet(zoom_btn_style.replace("14px", "11px"))
++
++        zoom_layout.addWidget(self.btn_zoom_in)
++        zoom_layout.addWidget(self.btn_zoom_out)
++        zoom_layout.addWidget(self.btn_zoom_reset)
++ 
++        canvas_container_layout.addWidget(self.zoom_overlay_2d, 0, 0, Qt.AlignTop | Qt.AlignRight)
++        
++        diagram_layout.addWidget(canvas_container, 1)
++        
++        # Save Diagram Button
++        save_diagram_layout = QHBoxLayout()
++        save_diagram_layout.setContentsMargins(10, 0, 10, 10)
++        self.btn_save_diagram = QPushButton("Save Diagram")
++        self.btn_save_diagram.setStyleSheet("""
++            QPushButton {
++                background: #ffffff;
++                border: 1px solid #a0a0a0;
++                border-radius: 3px;
++                padding: 4px 10px;
++                font-size: 11px;
++                color: #2a2a2a;
++            }
++            QPushButton:hover { background: #f0f0f0; }
++        """)
++        save_diagram_layout.addStretch()
++        save_diagram_layout.addWidget(self.btn_save_diagram)
++        
++        diagram_layout.addLayout(save_diagram_layout)
++        left_layout.addWidget(diagram)
++
++        desc_box = QFrame()
++        desc_box.setMinimumWidth(260)
++        desc_box.setStyleSheet(
++            "QFrame { "
++            "   border: 1px solid #bcbcbc; "
++            "   border-radius: 4px; "
++            "   background-color: #ececec; "
++            "}"
+         )
+-        diagram_layout.addWidget(diagram_label, 1)
+-        left_column.addWidget(diagram)
++        desc_box_layout = QVBoxLayout(desc_box)
++        desc_box_layout.setContentsMargins(15, 15, 15, 15)
++        desc_box_layout.setSpacing(12)
++
++        desc_title = QLabel("Custom Load View & Configuration")
++        desc_title.setStyleSheet(
++            "font-size: 13px; font-weight: 700; color: #1a1a1a; "
++            "background: transparent; border: none; padding-bottom: 5px;"
++        )
++        desc_box_layout.addWidget(desc_title)
++
++        # Separator line
++        line = QFrame()
++        line.setFrameShape(QFrame.HLine)
++        line.setFrameShadow(QFrame.Plain)
++        line.setStyleSheet("color: #bcbcbc; background: #bcbcbc; max-height: 1px; border: none;")
++        desc_box_layout.addWidget(line)
++
++        desc_text = QLabel(
++            "<div style='color: #2a2a2a; line-height: 1.5;'>"
++            "<p style='margin-bottom: 10px;'>This tab allows for the definition of user-specified loads. "
++            "The diagram updates instantly to show the correct load placement relative to the bridge geometry.</p>"
++            
++            "<b style='color: #90AF13;'>Available View Modes:</b>"
++            "<ul style='margin: 5px 0 12px 15px;'>"
++            "<li><b>Cross-Section:</b> Shows the transverse position of loads across the bridge width and girders.</li>"
++            "<li><b>Elevation:</b> Shows the longitudinal position of loads along the span length.</li>"
++            "</ul>"
++ 
++            "<b style='color: #444444;'>How to add a load:</b>"
++            "<ol style='margin: 5px 0 12px 15px;'>"
++            "<li>Select the <b>Load Case</b> (Dead, Live, etc.) and enter a name.</li>"
++            "<li>Choose a <b>Load Type</b> (Point, Line, or Area) from the dropdown.</li>"
++            "<li>Enter the <b>Magnitude</b> and <b>Distances</b> from the reference edges.</li>"
++            "<li>Click <b>Save</b> to add the current load to the table below.</li>"
++            "</ol>"
++            
++            "<p style='margin-top: 5px; color: #555;'>"
++            "Saved loads can be modified using the <b>Edit</b> button or removed using the <b>Delete</b> button.</p>"
++            "</div>"
++        )
++        desc_text.setWordWrap(True)
++        desc_text.setTextFormat(Qt.RichText)
++        desc_text.setStyleSheet("font-size: 11px; background: transparent; border: none;")
++        desc_box_layout.addWidget(desc_text)
++        desc_box_layout.addStretch()
++
++        # Assembly into splitters
++        h_splitter.addWidget(left_pane)
++        h_splitter.addWidget(desc_box)
++        h_splitter.setStretchFactor(0, 3)
++        h_splitter.setStretchFactor(1, 1)
+ 
+         input_card = owner._create_card()
+         input_card.setStyleSheet(
+-            "QFrame { border: 1px solid #a0a0a0; border-radius: 4px; background-color: #ffffff; }"
++            "QFrame { "
++            "   border: 1px solid #bcbcbc; "
++            "   border-radius: 4px; "
++            "   background-color: #ececec; "
++            "}"
+         )
+         input_layout = QVBoxLayout(input_card)
+         input_layout.setContentsMargins(10, 10, 10, 10)
+@@ -147,6 +323,23 @@ def _build_ui(self):
+         load_type_row.addStretch()
+         all_fields_layout.addLayout(load_type_row)
+ 
++        magnitude_row = QHBoxLayout()
++        magnitude_row.setSpacing(8)
++        
++        self.magnitude_label = QLabel("Magnitude (kN):")
++        self.magnitude_label.setStyleSheet(label_style)
++        self.magnitude_label.setFixedWidth(label_width)
++        
++        owner.custom_load_magnitude_input = QLineEdit()
++        owner.custom_load_magnitude_input.setFixedWidth(field_width * 2 + 8)
++        apply_field_style(owner.custom_load_magnitude_input)
++        self._apply_validator(owner.custom_load_magnitude_input, {"type": "double_range", "bottom": 0.0, "top": 100000.0, "decimals": 2})
++        
++        magnitude_row.addWidget(self.magnitude_label)
++        magnitude_row.addWidget(owner.custom_load_magnitude_input)
++        magnitude_row.addStretch()
++        all_fields_layout.addLayout(magnitude_row)
++
+         input_layout.addLayout(all_fields_layout)
+ 
+         self.custom_load_stack = QStackedWidget()
+@@ -306,7 +499,6 @@ def _build_ui(self):
+             "QPushButton:pressed { background: #e0e0e0; }"
+         )
+ 
+-
+         save_row = QHBoxLayout()
+         save_row.setContentsMargins(0, 12, 0, 0)
+ 
+@@ -316,12 +508,15 @@ def _build_ui(self):
+ 
+         input_layout.addLayout(save_row)
+ 
+-
+-        left_column.addWidget(input_card)
++        left_layout.addWidget(input_card)
+ 
+         list_card = owner._create_card()
+         list_card.setStyleSheet(
+-            "QFrame { border: 1px solid #a0a0a0; border-radius: 4px; background-color: #ffffff; }"
++            "QFrame { "
++            "   border: 1px solid #bcbcbc; "
++            "   border-radius: 4px; "
++            "   background-color: #ececec; "
++            "}"
+         )
+         list_card.setMinimumHeight(250)
+         list_layout = QVBoxLayout(list_card)
+@@ -346,6 +541,7 @@ def _build_ui(self):
+             controls_row.addWidget(btn)
+         controls_row.addStretch()
+         list_layout.addLayout(controls_row)
++        
+         # ---- Table wrapper to ensure visible borders ----
+         table_frame = QFrame()
+         table_frame.setStyleSheet(
+@@ -361,7 +557,7 @@ def _build_ui(self):
+         table_layout.setContentsMargins(0, 0, 0, 0)
+         table_layout.setSpacing(0)
+         
+-        self.custom_load_table = QTableWidget(0, 4)
++        self.custom_load_table = QTableWidget(0, 5)
+     
+         self.custom_load_table.setFrameStyle(QFrame.NoFrame)
+         self.custom_load_table.setContentsMargins(0, 0, 0, 0)
+@@ -371,14 +567,12 @@ def _build_ui(self):
+         self.custom_load_table.setHorizontalHeaderLabels([
+             "Load Case",
+             "Load Type", 
++            "Magnitude",
+             "Distance from Left (m)",
+             "Distance from Bearing (m)"
+         ])
+         
+-        self.custom_load_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+-        self.custom_load_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+-        self.custom_load_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+-        self.custom_load_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
++        self.custom_load_table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+         self.custom_load_table.verticalHeader().setVisible(False)
+         self.custom_load_table.setSelectionBehavior(QTableWidget.SelectRows)
+         self.custom_load_table.setSelectionMode(QTableWidget.SingleSelection)
+@@ -425,29 +619,10 @@ def _build_ui(self):
+         table_layout.addWidget(self.custom_load_table)
+         list_layout.addWidget(table_frame)
+ 
+-        left_column.addWidget(list_card)
++        left_layout.addWidget(list_card)
++        left_layout.addStretch()
+ 
+-        right_card = owner._create_card()
+-        right_card.setStyleSheet(
+-            "QFrame { border: 1px solid #a0a0a0; border-radius: 4px; background-color: #d8d8d8; }"
+-        )
+-        right_card.setMinimumWidth(260)
+-        right_card.setMinimumHeight(480)
+-        right_layout = QVBoxLayout(right_card)
+-        right_layout.setContentsMargins(12, 12, 12, 12)
+-        right_layout.setSpacing(8)
+-
+-        desc_title = QLabel("Description Box")
+-        desc_title.setAlignment(Qt.AlignCenter)
+-        desc_title.setStyleSheet(
+-            "font-size: 11px; font-weight: 700; color: #1a1a1a; background: transparent; border: none;"
+-        )
+-        right_layout.addWidget(desc_title)
+-        right_layout.addStretch()
+-
+-        content_row.addLayout(left_column, 3)
+-        content_row.addWidget(right_card, 2)
+-        page_layout.addLayout(content_row)
++        page_layout.addWidget(h_splitter)
+ 
+         scroll_area.setWidget(scroll_content)
+         main_layout.addWidget(scroll_area)
+@@ -455,15 +630,32 @@ def _build_ui(self):
+         owner.custom_load_type_combo.currentTextChanged.connect(self._on_custom_load_type_changed)
+         self._on_custom_load_type_changed(owner.custom_load_type_combo.currentText())
+ 
++        owner.custom_load_case_combo.currentTextChanged.connect(self._schedule_update)
++        owner.custom_load_case_name_input.textChanged.connect(self._schedule_update)
++        owner.custom_load_type_combo.currentTextChanged.connect(self._schedule_update)
++        owner.custom_load_magnitude_input.textChanged.connect(self._schedule_update)
++        owner.custom_point_left_input.textChanged.connect(self._schedule_update)
++        owner.custom_point_bearing_input.textChanged.connect(self._schedule_update)
++        owner.custom_line_left_start.textChanged.connect(self._schedule_update)
++        owner.custom_line_left_end.textChanged.connect(self._schedule_update)
++        owner.custom_line_bearing_start.textChanged.connect(self._schedule_update)
++        owner.custom_line_bearing_end.textChanged.connect(self._schedule_update)
++
+         save_btn.clicked.connect(self._on_save_custom_load)
+         owner.custom_delete_btn.clicked.connect(self._on_delete_custom_load)
+         owner.custom_edit_btn.clicked.connect(self._on_edit_custom_load)
+-        owner.custom_load_case_combo.currentTextChanged.connect(
+-            lambda t: self._on_load_case_changed(t)
+-        )
++        owner.custom_load_case_combo.currentTextChanged.connect(self._on_load_case_changed)
++        self.view_btn_group.buttonClicked.connect(self._on_view_toggled)
++        self.btn_save_diagram.clicked.connect(self._on_save_diagram)
++
++        self.btn_zoom_in.clicked.connect(self.canvas.zoom_in)
++        self.btn_zoom_out.clicked.connect(self.canvas.zoom_out)
++        self.btn_zoom_reset.clicked.connect(self.canvas.reset_view)
+ 
+         self._refresh_custom_load_table()
++        self._update_visualization()
+ 
++    # apply numeric validator limits to line edit input fields
+     def _apply_validator(self, widget, validator_config):
+         if not validator_config:
+             return
+@@ -478,18 +670,110 @@ def _apply_validator(self, widget, validator_config):
+             validator.setNotation(QDoubleValidator.StandardNotation)
+             widget.setValidator(validator)
+ 
++    # schedule canvas update with 100ms delay to prevent lag while typing
++    def _schedule_update(self, *args):
++        QTimer.singleShot(100, self._update_visualization)
++
++    # retrieve form input values and update 2D drawing canvas
++    def _update_visualization(self, *args):
++        owner = self.owner
++        load_type = owner.custom_load_type_combo.currentText().lower()
++        
++        load_case = owner.custom_load_case_combo.currentText()
++        if load_case == "Custom":
++            load_name = owner.custom_load_case_name_input.text().strip() or "Custom"
++        else:
++            load_name = load_case
++        
++        load_data = {
++            "type": load_type,
++            "dist_left_start": 0.0,
++            "dist_left_end": 0.0,
++            "dist_bear_start": 0.0,
++            "dist_bear_end": 0.0,
++            "name": load_name,
++            "magnitude": owner.custom_load_magnitude_input.text().strip()
++        }
++        
++        try:
++            if load_type == "point":
++                val_l = owner.custom_point_left_input.text().strip()
++                val_b = owner.custom_point_bearing_input.text().strip()
++                if val_l:
++                    load_data["dist_left_start"] = float(val_l)
++                    load_data["dist_left_end"] = float(val_l)
++                if val_b:
++                    load_data["dist_bear_start"] = float(val_b)
++                    load_data["dist_bear_end"] = float(val_b)
++            else:
++                ls = owner.custom_line_left_start.text().strip()
++                le = owner.custom_line_left_end.text().strip()
++                bs = owner.custom_line_bearing_start.text().strip()
++                be = owner.custom_line_bearing_end.text().strip()
++                
++                if ls: load_data["dist_left_start"] = float(ls)
++                if le: load_data["dist_left_end"] = float(le)
++                if not le and ls: load_data["dist_left_end"] = float(ls)
++                if not ls and le: load_data["dist_left_start"] = float(le)
++                
++                if bs: load_data["dist_bear_start"] = float(bs)
++                if be: load_data["dist_bear_end"] = float(be)
++                if not be and bs: load_data["dist_bear_end"] = float(bs)
++                if not bs and be: load_data["dist_bear_start"] = float(be)
++        except ValueError:
++            pass
++        
++        bridge_width = 10.0
++        span_length = 20.0
++        try:
++            if hasattr(owner, "cad_state") and isinstance(owner.cad_state, dict):
++                bw = owner.cad_state.get("overall_bridge_width_display")
++                if bw: bridge_width = float(bw)
++                sp = owner.cad_state.get("bridge_span")
++                if sp: span_length = float(sp)
++        except (ValueError, TypeError, KeyError):
++            pass
++        
++        self.canvas.set_load_data(load_data, bridge_width, span_length)
++
++    # connect toggled buttons to switch canvas view mode
++    def _on_view_toggled(self, btn):
++        btn_id = self.view_btn_group.id(btn)
++        if btn_id == 0:
++            self.canvas.set_view("cross_section")
++        elif btn_id == 1:
++            self.canvas.set_view("elevation")
++
++    # capture 2D graphics view scene and save as PNG image file
++    def _on_save_diagram(self):
++        from PySide6.QtWidgets import QFileDialog
++        import os
++        path, _ = QFileDialog.getSaveFileName(self, "Save Diagram", "load_diagram.png", "Images (*.png)")
++        if path:
++            pixmap = self.canvas.grab()
++            pixmap.save(path, "PNG")
++            CustomMessageBox(title="Success", text=f"Saved: {os.path.basename(path)}", buttons=["OK"], dialogType=MessageBoxType.Success).exec()
++
++    # change active stacked widget page based on selected load type
+     def _on_custom_load_type_changed(self, text):
+         if text == "Point":
+             self.custom_load_stack.setCurrentIndex(0)
+-        else: 
++            self.magnitude_label.setText("Magnitude (kN):")
++        elif text == "Line":
++            self.custom_load_stack.setCurrentIndex(1)
++            self.magnitude_label.setText("Magnitude (kN/m):")
++        elif text == "Area":
+             self.custom_load_stack.setCurrentIndex(1)
++            self.magnitude_label.setText("Magnitude (kN/m²):")
+ 
++    # enable load case custom name input field only when case is Custom
+     def _on_load_case_changed(self, text):
+         is_custom = (text == "Custom")
+         self.owner.custom_load_case_name_input.setEnabled(is_custom)
+         if not is_custom:
+             self.owner.custom_load_case_name_input.clear()
+ 
++    # clear and reload table rows from saved custom loads list
+     def _refresh_custom_load_table(self):
+         self.custom_load_table.setRowCount(0)
+         
+@@ -511,6 +795,13 @@ def _refresh_custom_load_table(self):
+             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+             self.custom_load_table.setItem(row_idx, 1, item)
+             
++            mag = load_data.get("magnitude", "")
++            unit = "kN" if load_type == "Point" else ("kN/m²" if load_type == "Area" else "kN/m")
++            mag_display = f"{mag} {unit}" if mag else ""
++            item = QTableWidgetItem(mag_display)
++            item.setFlags(item.flags() & ~Qt.ItemIsEditable)
++            self.custom_load_table.setItem(row_idx, 2, item)
++            
+             if load_type == "Point":
+                 dist_left = load_data.get("point_left", "")
+             else:
+@@ -520,7 +811,7 @@ def _refresh_custom_load_table(self):
+             
+             item = QTableWidgetItem(dist_left)
+             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+-            self.custom_load_table.setItem(row_idx, 2, item)
++            self.custom_load_table.setItem(row_idx, 3, item)
+             
+             if load_type == "Point":
+                 dist_bearing = load_data.get("point_bearing", "")
+@@ -531,16 +822,22 @@ def _refresh_custom_load_table(self):
+             
+             item = QTableWidgetItem(dist_bearing)
+             item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+-            self.custom_load_table.setItem(row_idx, 3, item)
++            self.custom_load_table.setItem(row_idx, 4, item)
+ 
++    # parse form fields and append or update current custom load dictionary
+     def _on_save_custom_load(self):
+         owner = self.owner
+         
+         load_data = {
+             "load_case": owner.custom_load_case_combo.currentText(),
+             "load_type": owner.custom_load_type_combo.currentText(),
++            "magnitude": owner.custom_load_magnitude_input.text().strip(),
+         }
+         
++        if not load_data["magnitude"]:
++            CustomMessageBox(title="Invalid Input", text="Please provide a magnitude.", buttons=["OK"], dialogType=MessageBoxType.Warning).exec()
++            return
++        
+         if owner.custom_load_case_combo.currentText() == "Custom":
+             custom_name = owner.custom_load_case_name_input.text().strip()
+             if not custom_name:
+@@ -576,7 +873,7 @@ def _on_save_custom_load(self):
+             except ValueError:
+                 CustomMessageBox(title="Invalid Input", text="Distance fields must be numeric.", buttons=["OK"], dialogType=MessageBoxType.Warning).exec()
+                 return
+-
++            
+             load_data["line_left_start"] = line_l_start
+             load_data["line_left_end"] = line_l_end
+             load_data["line_bearing_start"] = line_b_start
+@@ -596,6 +893,7 @@ def _on_save_custom_load(self):
+         
+         CustomMessageBox(title="Saved", text="Custom load has been saved.", buttons=["OK"], dialogType=MessageBoxType.Success).exec()
+ 
++    # read selected table row parameters and load back into input fields
+     def _on_edit_custom_load(self):
+         selected_rows = self.custom_load_table.selectionModel().selectedRows()
+         
+@@ -626,6 +924,8 @@ def _on_edit_custom_load(self):
+         if index >= 0:
+             owner.custom_load_type_combo.setCurrentIndex(index)
+         
++        owner.custom_load_magnitude_input.setText(load_data.get("magnitude", ""))
++        
+         if load_type == "Point":
+             owner.custom_point_left_input.setText(load_data.get("point_left", ""))
+             owner.custom_point_bearing_input.setText(load_data.get("point_bearing", ""))
+@@ -635,6 +935,7 @@ def _on_edit_custom_load(self):
+             owner.custom_line_bearing_start.setText(load_data.get("line_bearing_start", ""))
+             owner.custom_line_bearing_end.setText(load_data.get("line_bearing_end", ""))
+ 
++    # remove selected row entry from the items list and refresh table
+     def _on_delete_custom_load(self):
+         selected_rows = self.custom_load_table.selectionModel().selectedRows()
+         
+@@ -648,15 +949,18 @@ def _on_delete_custom_load(self):
+             if 0 <= row_idx < len(self.custom_load_items):
+                 del self.custom_load_items[row_idx]
+         
++        self.custom_load_table.clearSelection()
+         self._refresh_custom_load_table()
+         
+         CustomMessageBox(title="Deleted", text=f"{len(rows_to_delete)} custom load(s) deleted.", buttons=["OK"], dialogType=MessageBoxType.Information).exec()
+ 
++    # reset all form text entries and combos to blank states
+     def _clear_inputs(self):
+         owner = self.owner
+         owner.custom_load_case_combo.setCurrentIndex(0)
+         owner.custom_load_case_name_input.clear()
+         owner.custom_load_type_combo.setCurrentIndex(0)
++        owner.custom_load_magnitude_input.clear()
+         owner.custom_point_left_input.clear()
+         owner.custom_point_bearing_input.clear()
+         owner.custom_line_left_start.clear()
+@@ -664,10 +968,11 @@ def _clear_inputs(self):
+         owner.custom_line_bearing_start.clear()
+         owner.custom_line_bearing_end.clear()
+ 
++    # clear saved list, reset form fields, and refresh preview table
+     def reset_defaults(self):
+         self._clear_inputs()
+         self.owner.custom_load_case_name_input.setEnabled(False)
+         self.custom_load_items.clear()
+         self._refresh_custom_load_table()
+         if hasattr(self, '_editing_load_data'):
+-            self._editing_load_data = None
+\ No newline at end of file
++            self._editing_load_data = None
+diff --git a/src/osdagbridge/desktop/ui/widgets/custom_load_canvas.py b/src/osdagbridge/desktop/ui/widgets/custom_load_canvas.py
+new file mode 100644
+index 000000000..73c932e0c
+--- /dev/null
++++ b/src/osdagbridge/desktop/ui/widgets/custom_load_canvas.py
+@@ -0,0 +1,402 @@
++from PySide6.QtWidgets import (
++    QGraphicsView,
++    QGraphicsScene,
++    QGraphicsPolygonItem,
++    QGraphicsRectItem,
++    QGraphicsLineItem,
++    QGraphicsSimpleTextItem,
++)
++from PySide6.QtGui import QPen, QBrush, QColor, QPolygonF, QPainter, QFont
++from PySide6.QtCore import Qt, QPointF, QRectF, QTimer
++
++_PALETTE = {
++    "background": "#f5f7f9",
++    "deck": "#afafaf",
++    "deck_border": "#3c3c3c",
++    "support": "#969696",
++    "load": "#D32F2F",
++    "text": "#1a1a1a",
++    "text_title": "#1e293b",
++    "grid": "#d2d7dc",
++    "white": "#ffffff"
++}
++
++_W = 1000.0
++_H = 400.0
++_DECK_THICK = 40.0
++_MARGIN = 150.0
++_GRID_Y_OFFSET = 60.0
++_DIM_Y_OFFSET = 120.0
++_TITLE_Y = 50.0
++_ARROW_LEN = 80.0
++_ARROW_HEAD_W = 12.0
++_ARROW_HEAD_H = 18.0
++_ARROW_STROKE = 6.0
++_GIRDER_WIDTH_FRAC = 0.04
++_GIRDER_HEIGHT_FRAC = 1.5
++_GIRDER_POSITIONS = [0.2, 0.5, 0.8]
++_GIRDER_LABELS = ["G1", "G2", "G3"]
++_SUPPORT_W = 40.0
++_SUPPORT_H = 40.0
++_LINE_ARROW_DIST = 60.0
++
++
++class CustomLoadCanvas(QGraphicsView):
++
++    # initialize graphics scene, rendering properties, and default state attributes
++    def __init__(self, parent=None):
++        super().__init__(parent)
++        self._scene = QGraphicsScene(self)
++        self.setScene(self._scene)
++        self.setRenderHint(QPainter.Antialiasing)
++        self.setViewportUpdateMode(QGraphicsView.FullViewportUpdate)
++        self._first_render = True
++
++        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
++        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
++        self.setDragMode(QGraphicsView.ScrollHandDrag)
++        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
++
++        self._load_data = None
++        self._bridge_width = 10.0
++        self._span_length = 20.0
++        self._view = "cross_section"
++        self._last_bw = 0.0
++
++        self.setStyleSheet("background-color: transparent; border: none;")
++        self.setAlignment(Qt.AlignCenter)
++        self._updating = False
++
++    # receive new load inputs and trigger scene redraw
++    def set_load_data(self, data, bridge_width=10.0, span_length=20.0):
++        self._load_data = data
++        self._bridge_width = bridge_width if bridge_width > 0 else 10.0
++        self._span_length = span_length if span_length > 0 else 20.0
++
++        phys_len = self._bridge_width if self._view == "cross_section" else self._span_length
++        bw = max(phys_len, 1.0)
++
++        significant_change = abs(bw - self._last_bw) / bw > 0.01 if self._last_bw > 0 else True
++
++        self.draw_scene(fit_view=(self._first_render or significant_change))
++
++        self._first_render = False
++        self._last_bw = bw
++
++    # switch diagram view mode and redraw scene
++    def set_view(self, view_mode):
++        mode_changed = (self._view != view_mode)
++        self._view = view_mode
++        self.draw_scene(fit_view=mode_changed)
++
++    # trigger initial fit-in-view fitting after widget displays
++    def showEvent(self, event):
++        super().showEvent(event)
++        QTimer.singleShot(50, lambda: self.draw_scene(fit_view=True))
++
++    # redraw diagram elements when widget size changes
++    def resizeEvent(self, event):
++        super().resizeEvent(event)
++        self.draw_scene()
++
++    # scale viewport up to zoom in
++    def zoom_in(self):
++        self.scale(1.5, 1.5)
++
++    # scale viewport down to zoom out
++    def zoom_out(self):
++        self.scale(1 / 1.5, 1 / 1.5)
++
++    # restore zoom and fit full drawing to view bounds
++    def reset_view(self):
++        self.draw_scene(fit_view=True)
++
++    # capture mouse scroll wheel events to zoom viewport
++    def wheelEvent(self, event):
++        if event.angleDelta().y() > 0:
++            self.zoom_in()
++        else:
++            self.zoom_out()
++        event.accept()
++
++    # draw dimension dash lines, ticks, and text labels at specified height
++    def draw_dimension_line(self, px1, px2, text, y_pos):
++        pen_dash = QPen(QColor(_PALETTE["text"]), 3, Qt.DashLine)
++        pen_solid = QPen(QColor(_PALETTE["text"]), 3, Qt.SolidLine)
++
++        line = QGraphicsLineItem(px1, y_pos, px2, y_pos)
++        line.setPen(pen_dash)
++        self._scene.addItem(line)
++
++        for px in (px1, px2):
++            tick = QGraphicsLineItem(px, y_pos - 10, px, y_pos + 10)
++            tick.setPen(pen_solid)
++            self._scene.addItem(tick)
++
++        if text:
++            font = QFont("Arial", 18)
++            txt = QGraphicsSimpleTextItem(text)
++            txt.setFont(font)
++            txt.setBrush(QBrush(QColor(_PALETTE["text"])))
++
++            txt_w = txt.boundingRect().width()
++            txt_h = txt.boundingRect().height()
++            cx = (px1 + px2) / 2
++
++            bg_rect = QGraphicsRectItem(cx - txt_w / 2 - 8, y_pos - txt_h / 2 - 4, txt_w + 16, txt_h + 8)
++            bg_rect.setBrush(QBrush(QColor(_PALETTE["white"])))
++            bg_rect.setPen(QPen(Qt.NoPen))
++            bg_rect.setZValue(1)
++            self._scene.addItem(bg_rect)
++
++            txt.setPos(cx - txt_w / 2, y_pos - txt_h / 2)
++            txt.setZValue(2)
++            self._scene.addItem(txt)
++
++    # clear scene and draw bridge geometry, girder/support shapes, and load arrows
++    def draw_scene(self, fit_view=False):
++        if getattr(self, "_updating", False):
++            return
++        self._updating = True
++
++        try:
++            self._scene.clear()
++            self._scene.setBackgroundBrush(QColor(_PALETTE["background"]))
++
++            w, h = _W, _H
++
++            if not self._load_data:
++                self._zoom_empty(w, h)
++                return
++
++            load_type = self._load_data.get("type", "").lower()
++            if load_type not in ("point", "line", "area"):
++                self._zoom_empty(w, h)
++                return
++
++            # Get bridge dimensions
++            phys_len = (
++                self._bridge_width if self._view == "cross_section" else self._span_length
++            )
++            bw = max(phys_len, 1.0)
++
++            if self._view == "cross_section":
++                x1 = float(self._load_data.get("dist_left_start", 0.0))
++                x2 = float(self._load_data.get("dist_left_end", 0.0))
++            else:
++                x1 = float(self._load_data.get("dist_bear_start", 0.0))
++                x2 = float(self._load_data.get("dist_bear_end", 0.0))
++
++            x1 = max(0.0, min(x1, bw))
++            x2 = max(0.0, min(x2, bw))
++            if x1 > x2:
++                x1, x2 = x2, x1
++
++            if load_type == "area" and abs(x2 - x1) < 0.1:
++                x2 = x1 + 0.1
++
++            deck_top = h / 2.0
++            deck_thick = _DECK_THICK
++            deck_bot = deck_top + deck_thick
++
++            margin = _MARGIN
++            scale_x = (w - 2 * margin) / bw
++
++            def map_x(x):
++                return margin + x * scale_x
++
++            px_left = map_x(0)
++            px_right = map_x(bw)
++            deck_w = px_right - px_left
++
++            self._draw_grid(w, h, bw, margin, scale_x, deck_bot + _GRID_Y_OFFSET)
++
++            deck_color = QColor(_PALETTE["deck"])
++            deck_pen = QColor(_PALETTE["deck_border"])
++            load_color = QColor(_PALETTE["load"])
++
++            deck_rect = QGraphicsRectItem(px_left, deck_top, deck_w, deck_thick)
++            deck_rect.setBrush(QBrush(deck_color))
++            deck_rect.setPen(QPen(deck_pen, 2))
++            deck_rect.setZValue(0)
++            self._scene.addItem(deck_rect)
++
++            if self._view == "cross_section":
++                g_w = max(20.0, deck_w * _GIRDER_WIDTH_FRAC)
++                g_h = deck_thick * _GIRDER_HEIGHT_FRAC
++                for i, label in zip(_GIRDER_POSITIONS, _GIRDER_LABELS):
++                    gx = px_left + deck_w * i - g_w / 2.0
++                    g_rect = QGraphicsRectItem(gx, deck_bot, g_w, g_h)
++                    g_rect.setBrush(QBrush(deck_color))
++                    g_rect.setPen(QPen(deck_pen, 2))
++                    g_rect.setZValue(0)
++                    self._scene.addItem(g_rect)
++
++                    lbl = QGraphicsSimpleTextItem(label)
++                    lbl.setFont(QFont("Arial", 14, QFont.Bold))
++                    lbl.setBrush(QBrush(QColor(_PALETTE["text"])))
++                    lbl.setZValue(1)
++                    lbl_h = lbl.boundingRect().height()
++                    lbl.setPos(gx + g_w / 2 - lbl.boundingRect().width() / 2,
++                                deck_bot + g_h / 2 - lbl_h / 2)
++                    self._scene.addItem(lbl)
++            else:
++                sup_w = _SUPPORT_W
++                sup_h = _SUPPORT_H
++                for px in (px_left, px_right):
++                    poly = QPolygonF(
++                        [
++                            QPointF(px, deck_bot),
++                            QPointF(px - sup_w / 2, deck_bot + sup_h),
++                            QPointF(px + sup_w / 2, deck_bot + sup_h),
++                        ]
++                    )
++                    sup = QGraphicsPolygonItem(poly)
++                    sup.setBrush(QBrush(QColor(_PALETTE["support"])))
++                    sup.setPen(QPen(deck_pen, 2))
++                    sup.setZValue(0)
++                    self._scene.addItem(sup)
++
++            title_text = {"point": "Point Load", "line": "Line Load", "area": "Area Load"}.get(load_type, "Load")
++            title_item = QGraphicsSimpleTextItem(title_text)
++            title_item.setFont(QFont("Arial", 20, QFont.Bold))
++            title_item.setBrush(QBrush(QColor(_PALETTE["text_title"])))
++            title_item.setZValue(2)
++            title_item.setPos(w / 2.0 - title_item.boundingRect().width() / 2.0, _TITLE_Y)
++            self._scene.addItem(title_item)
++
++            y_end = deck_top
++            y_start = y_end - _ARROW_LEN
++
++            mag = self._load_data.get("magnitude", "")
++            unit = {"line": "kN/m", "area": "kN/m²"}.get(load_type, "kN")
++            mag_txt = f"{mag} {unit}" if mag else ""
++
++            def draw_arrow(x):
++                line = QGraphicsLineItem(x, y_start, x, y_end)
++                line.setPen(QPen(load_color, _ARROW_STROKE))
++                line.setZValue(1)
++                self._scene.addItem(line)
++
++                head = QGraphicsPolygonItem(
++                    QPolygonF(
++                        [
++                            QPointF(x, y_end),
++                            QPointF(x - _ARROW_HEAD_W, y_end - _ARROW_HEAD_H),
++                            QPointF(x + _ARROW_HEAD_W, y_end - _ARROW_HEAD_H),
++                        ]
++                    )
++                )
++                head.setBrush(QBrush(load_color))
++                head.setPen(QPen(Qt.NoPen))
++                head.setZValue(1)
++                self._scene.addItem(head)
++
++            def add_small_label(t, mag_text, cx):
++                combined = f"{t} = {mag_text}" if mag_text else t
++                txt = QGraphicsSimpleTextItem(combined)
++                txt.setFont(QFont("Arial", 16, QFont.Bold))
++                txt.setBrush(QBrush(load_color))
++                txt.setZValue(2)
++                txt.setPos(cx - txt.boundingRect().width() / 2, y_start - 35)
++                self._scene.addItem(txt)
++
++            px1 = map_x(x1)
++            px2 = map_x(x2)
++
++            if load_type == "point":
++                draw_arrow(px1)
++                add_small_label("P", mag_txt, px1)
++                self.draw_dimension_line(px_left, px1, f"x = {x1:.1f} m", deck_bot + _DIM_Y_OFFSET)
++
++            elif load_type == "line":
++                dist = px2 - px1
++                if dist < 40:
++                    draw_arrow((px1 + px2) / 2.0)
++                else:
++                    num_arrows = max(2, int(dist / _LINE_ARROW_DIST) + 1)
++                    for i in range(num_arrows):
++                        draw_arrow(px1 + dist * (i / (num_arrows - 1)))
++
++                    horiz = QGraphicsLineItem(px1, y_start, px2, y_start)
++                    horiz.setPen(QPen(load_color, 4))
++                    horiz.setZValue(1)
++                    self._scene.addItem(horiz)
++                add_small_label("w", mag_txt, (px1 + px2) / 2)
++                self.draw_dimension_line(px1, px2, f"x\u2081 = {x1:.1f} m to x\u2082 = {x2:.1f} m", deck_bot + _DIM_Y_OFFSET)
++
++            elif load_type == "area":
++                dist = px2 - px1
++                w_rect = max(dist, 2.0)
++                area = QGraphicsRectItem(px1, y_start, w_rect, y_end - y_start)
++                col = QColor(load_color)
++                col.setAlpha(80)
++                area.setBrush(QBrush(col))
++                if dist < 40:
++                    area.setPen(QPen(Qt.NoPen))
++                else:
++                    area.setPen(QPen(load_color, 2, Qt.DashLine))
++                area.setZValue(1)
++                self._scene.addItem(area)
++
++                if dist < 40:
++                    draw_arrow((px1 + px2) / 2.0)
++                else:
++                    num_arrows = max(2, int(dist / _LINE_ARROW_DIST) + 1)
++                    for i in range(num_arrows):
++                        draw_arrow(px1 + dist * (i / (num_arrows - 1)))
++                add_small_label("q", mag_txt, px1 + w_rect / 2.0)
++                self.draw_dimension_line(px1, px2, f"A = {x1:.1f} m \u2013 {x2:.1f} m", deck_bot + _DIM_Y_OFFSET)
++
++            rect = QRectF(0, 0, w, h)
++            self._scene.setSceneRect(rect)
++            if fit_view:
++                self.fitInView(rect, Qt.KeepAspectRatio)
++
++        finally:
++            self._updating = False
++
++    # draw background vertical measurement lines and scale ruler
++    def _draw_grid(self, logical_w, logical_h, bw, margin, scale_x, axis_y):
++        grid_pen = QPen(QColor(_PALETTE["grid"]), 1, Qt.SolidLine)
++        grid_step_m = bw / 10.0
++        if grid_step_m < 0.1:
++            grid_step_m = 0.1
++
++        px_left = margin
++        px_right = margin + bw * scale_x
++
++        for i in range(11):
++            x_m = i * grid_step_m
++            px = margin + x_m * scale_x
++            line = self._scene.addLine(px, axis_y - 200, px, axis_y + 50, grid_pen)
++            line.setZValue(-1)
++
++        axis_line = QGraphicsLineItem(px_left, axis_y, px_right, axis_y)
++        axis_line.setPen(QPen(QColor(_PALETTE["text"]), 2))
++        axis_line.setZValue(0)
++        self._scene.addItem(axis_line)
++
++        tick_font = QFont("Arial", 14, QFont.Bold)
++        for i in range(11):
++            if i % 2 != 0 and i != 10:
++                continue
++            x_m = i * grid_step_m
++            px = margin + x_m * scale_x
++            tick = QGraphicsLineItem(px, axis_y - 6, px, axis_y + 6)
++            tick.setPen(QPen(QColor(_PALETTE["text"]), 2))
++            tick.setZValue(0)
++            self._scene.addItem(tick)
++
++            lbl_text = f"{x_m:g} m"
++            txt = QGraphicsSimpleTextItem(lbl_text)
++            txt.setFont(tick_font)
++            txt.setBrush(QBrush(QColor(_PALETTE["text"])))
++            txt.setPos(px - txt.boundingRect().width() / 2, axis_y + 10)
++            self._scene.addItem(txt)
++
++    # reset scene bounding box for empty state
++    def _zoom_empty(self, logical_w, logical_h):
++        rect = QRectF(0, 0, logical_w, logical_h)
++        self._scene.setSceneRect(rect)
++        self.fitInView(rect, Qt.KeepAspectRatio)

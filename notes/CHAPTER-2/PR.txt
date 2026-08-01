@@ -1,0 +1,60 @@
+
+
+Implements a dynamic 2D CAD loading visualization under **Additional Inputs → Loading → Custom Load** tab.
+
+### Implemented Features
+
+#### Dynamic Load Types
+* **Point Load**: Renders a single downward arrow at the specified `x` coordinate with custom left-edge dimension lines.
+* **Line Load**: Renders a series of evenly spaced downward arrows connected by a horizontal distribution line spanning from $x_1$ to $x_2$.
+* **Area Load**: Renders a shaded rectangular region with distributed downward arrows covering the loaded span from $x_1$ to $x_2$.
+
+#### Render Views
+* **Cross-Section View**: Renders the deck thickness, three transverse girders (`G1`, `G2`, `G3`), and load positions.
+* **Elevation View**: Renders the deck and support pylons at both ends to visualize load positions along the longitudinal span length.
+
+#### UI & Interaction Integration
+* Added zoom overlay controls and mouse-wheel scaling.
+* Custom load Save/Edit/Delete options.
+
+
+
+
+<video src="https://github.com/user-attachments/assets/824df808-8297-4a05-97bb-7f1918d3032f" controls width="100%"></video>
+
+
+
+
+THE PR LINK - https://github.com/Aditya-Donde/OsdagBridge/pull/82
+
+
+
+
+SO IN THE INTERNSHIP TASK THERE ARE TWO TASKS OK - 1 IS REGARDING MAKING THR 2D CUSTOM LOAD VISUALIZATION OK - 
+SO THERE WERE ACTUALLY 3 TASK - REGARDINGT HIS 
+3. Custom Load Visualization (2D CAD)
+
+
+
+THIS PR I GAVE LINK ONLY COVERS THIS ONES - 3. Custom Load Visualization (2D CAD)
+
+
+1/BUT IN THE MAIN PR WHICH I RAISED IN THE SCREENING TASK TIME THAT INCLUDE 2 OTHER MORE THINGS 
+3D visualization using OpenGL or an equivalent external library (optional; bonus will be added)
+
+
+AND THIS SECTION FROM THE SCREENING TASK - 2. Design Check Tab Implementation
+ 
+ SO IN THE MAIN PR TWO THINGS ARE MORE ADDED OK THIS 2 AND THE LINK TO THE PR IS - 
+ https://github.com/Nidhikhare12/OsdagBridge/pull/14
+
+
+----- SO LISTEN THE AIN THING IS OUR MAIN PR WAS THEPR THAT WE DID FOR THE SCREENING TASK OK - BUT BUT BUT THERE WERE MANY MISTAKES REGARDING THE IMPLEMENTATION OF THINGS OK - SO FOR THAT WE HAVE TO TTAKE THE SECTION OF THE REPORT OR WRTITE TO REPORT THE WORK DONE OF 
+MAKING THR 2D CUSTOM LOAD VISUALIZATION OK -  FROM HERE - THE PR LINK - https://github.com/Aditya-Donde/OsdagBridge/pull/82 - AND ALSO WE ONLY GIVE CODE OF THIS SECTION TO THE REPORT IG AS THIS ONE IS BETTER
+
+
+AND THE TASK OF 3D visualization using OpenGL or an equivalent external library (optional; bonus will be added) AND Design Check Tab Implementation FROM THIS PR - 
+ https://github.com/Nidhikhare12/OsdagBridge/pull/14 C:\Users\rouna\Business\mimo-to\INTERNSHIPS\Rounak_FOSSEE_Fellowship_Report\notes\CHAPTER-2\MAIN-PR.txt OK AND KEEP IN MIND IN THIS PR WITH THIS 2 TASK ALSO MAKING THR 2D CUSTOM LOAD VISUALIZATION  THIS ALSO INCLUDED BUT WE HAVE TO EXCLUDE THAT AS WE ARE GETTING THINGS OF IT FROM THE PREVIOUS PR WE HAVE TO TAKE THE TASK FROM TOF THE OTHER 2 TASK FROM THE PR OK 
+
+
+ AND THE TASK OF 3D visualization using OpenGL or an equivalent external library (optional; bonus will be added) AND Design Check Tab Implementation
