@@ -269,7 +269,7 @@ class CustomLoadCanvas(QGraphicsView):
             y_start = y_end - _ARROW_LEN
 
             mag = self._load_data.get("magnitude", "")
-            unit = {"line": "kN/m", "area": "kN/m²"}.get(load_type, "kN")
+            unit = {"line": "kN/m", "area": "kN/m^2"}.get(load_type, "kN")
             mag_txt = f"{mag} {unit}" if mag else ""
 
             def draw_arrow(x):

@@ -1,0 +1,1580 @@
+diff --git a/src/osdagbridge/core/bridge_types/plate_girder/plategirderbridge.py b/src/osdagbridge/core/bridge_types/plate_girder/plategirderbridge.py
+index 07fd4e82b..de3d438b5 100644
+--- a/src/osdagbridge/core/bridge_types/plate_girder/plategirderbridge.py
++++ b/src/osdagbridge/core/bridge_types/plate_girder/plategirderbridge.py
+@@ -272,6 +272,7 @@
+     min_stud_head_diameter,
+     min_stud_head_height,
+ )
++from osdagbridge.core.utils.logger import bridge_logger
+ 
+ 
+ _DB_PATH = Path(__file__).resolve().parents[2] / "data" / "ResourceFiles" / "Intg_osdag.sqlite"
+@@ -581,130 +582,196 @@ def _to_m(full_key: str) -> None:
+             for gi in range(count):
+                 _to_m(f"{base_key}.G{gi + 1}.M1")
+ 
+-    def design(self) -> None:
+-        """
+-        Run the full initial-sizing pipeline in order:
+-          1. Parse basic inputs
+-          2. Solve bridge layout
+-          3. Build result DTOs
+-          4. Set up grillage model geometry and sections
+-          5. Apply dead loads
+-          6. Apply live loads
+-          7. Run DCR checks, cross-bracing and deck-slab design
+-        """
+-        # Resolve optimised bounds (lists / "All") to a single metre value; for
+-        # "All" thicknesses snap initial sizing up to the next SAIL value.
+-        self._resolve_optimized_bounds_to_mm()
+-        # Convert UI mm values back to SI metres before any pipeline step.
+-        self._convert_girder_dims_mm_to_m()
+-        self.output_dict = dict(self.input_dict)   # mutable until end of design()
++    def _run_stage(self, stage_num: str, func, *args, **kwargs):
++        # Check for user cancel before entering each stage, then emit start/complete markers
++        bridge_logger.check_cancel()
++        bridge_logger.stage_start(stage_num)
++        result = func(*args, **kwargs)
++        bridge_logger.stage_complete(stage_num)
++        return result
++
++    def _validate_inputs(self):
++        """Perform strict validation on essential input dictionary keys."""
++        inp = self.input_dict
++        required_keys = [
++            KEY_SPAN,
++            KEY_TS_OVERALL_WIDTH,
++            KEY_TS_NO_OF_GIRDERS,
++            KEY_TS_GIRDER_SPACING,
++        ]
++        missing = [k for k in required_keys if k not in inp or inp[k] is None or str(inp[k]).strip() == ""]
++        if missing:
++            raise ValueError(f"Missing required input parameters: {', '.join(missing)}")
++
++        span = float(inp[KEY_SPAN])
++        if span <= 0:
++            raise ValueError(f"Span must be strictly positive, got {span}.")
++        n_girders = int(inp[KEY_TS_NO_OF_GIRDERS])
++        if n_girders < 2:
++            raise ValueError(f"Minimum 2 girders required, got {n_girders}.")
++        spacing = float(inp[KEY_TS_GIRDER_SPACING])
++        if spacing <= 0:
++            raise ValueError(f"Girder spacing must be positive, got {spacing}.")
++
++    def _solve_bridge_layout(self):
++        """Snapshot input_dict into mutable output_dict for the pipeline."""
++        self.output_dict = dict(self.input_dict)
++        
++    def _stage_grillage_setup(self):
+         self._build_dtos()
+         self.setup_grillage()
+-        self.add_dead_loads()
+-        self.add_live_loads()
+-        self.add_wind_loads()
+-        self.add_temperature_load()
+-        # First analysis pass: DL + LL + WL + TL
+-        dataset = self.analyze()
+-        # Governing LL (re-analyzes internally, sets governing_ll_name on grillage model)
+-        dataset = self.create_governing_ll_load_case(dataset, partial_safety_factor=1.0)
+-        # Seismic loads — need the dead-load cases and governing_ll_name to be
+-        # available; the EQ cases are analyzed by _reanalyze_with_dedup() below.
+-        self.add_seismic_loads()
+ 
++    def _stage_load_combinations(self):
++        bridge_logger.sub_step("Running initial analysis for live load envelope...")
++        dataset_initial = self.analyze()
++        
++        bridge_logger.sub_step("Creating governing LL load case...")
++        self.create_governing_ll_load_case(dataset_initial, partial_safety_factor=1.0)
++        
++        bridge_logger.sub_step("Creating DL+LL combination...")
+         self.create_dl_ll_combination(dl_factor=1.0, ll_factor=1.0)
++        
++        bridge_logger.check_cancel()
++        bridge_logger.sub_step("Creating ULS and SLS combinations...")
+         self.create_uls_combinations()
++        
+         self.create_sls_combinations()
+-        dataset = self._reanalyze_with_dedup()
+-        # Capture the augmented dataset so the DCR pipeline sees the injected
+-        # "Envelope ULS" / "Envelope SLS" pseudo load cases — without this the
+-        # SLS envelope demand (M_sls) is 0 and the steel/concrete/rebar SLS
+-        # stress checks never fire.
+-        dataset = self.create_envelope_load_case(dataset)
+ 
+-        inp = self.input_dict
+-        header = (
+-            f"\n{'-'*60}\n"
+-            f"  PLATE GIRDER BRIDGE - DESIGN SUMMARY\n"
+-            f"{'-'*60}\n"
+-            f"  Span                  : {float(inp[KEY_SPAN]):.1f} m\n"
+-            f"  Overall width         : {inp[KEY_TS_OVERALL_WIDTH]:.3f} m\n"
+-            f"  No. of girders        : {inp[KEY_TS_NO_OF_GIRDERS]}\n"
+-            f"  Girder spacing        : {inp[KEY_TS_GIRDER_SPACING] * 1e3:.1f} mm\n"
+-            f"  Deck overhang         : {inp[KEY_TS_DECK_OVERHANG] * 1e3:.1f} mm\n"
+-        )
+-        print(header)
+-        # Per-girder cross-section block (each girder may differ).
+-        for gi in range(self._girder_count()):
+-            v = lambda key: self._girder_value(key, gi)
+-            print(
+-                f"{'-'*60}\n"
+-                f"  GIRDER G{gi + 1} CROSS-SECTION (mm) / PROPERTIES (SI)\n"
+-                f"{'-'*60}\n"
+-                f"  Total depth      D    : {v(KEY_MP_GIRDER_DEPTH)                   * 1e3:.1f}\n"
+-                f"  Web depth        d_w  : {v(KEY_MP_GIRDER_WEB_DEPTH)               * 1e3:.1f}\n"
+-                f"  Web thickness    t_w  : {v(KEY_MP_GIRDER_WEB_THICKNESS)           * 1e3:.1f}\n"
+-                f"  Top flange width B_ft : {v(KEY_MP_GIRDER_TOP_FLANGE_WIDTH)        * 1e3:.1f}\n"
+-                f"  Top flange thk   T_ft : {v(KEY_MP_GIRDER_TOP_FLANGE_THICKNESS)    * 1e3:.1f}\n"
+-                f"  Bot flange width B_fb : {v(KEY_MP_GIRDER_BOTTOM_FLANGE_WIDTH)     * 1e3:.1f}\n"
+-                f"  Bot flange thk   T_fb : {v(KEY_MP_GIRDER_BOTTOM_FLANGE_THICKNESS) * 1e3:.1f}\n"
+-                f"  Area   A  : {v(KEY_MP_GIRDER_SECTIONAL_AREA):.6f} m^2\n"
+-                f"  I_z       : {v(KEY_MP_GIRDER_SECTIONAL_IZ):.6f} m^4\n"
+-                f"  I_y       : {v(KEY_MP_GIRDER_SECTIONAL_IY):.6f} m^4\n"
+-                f"  I_t (J)   : {v(KEY_MP_GIRDER_TORSION_CONSTANT_IT):.6f} m^3\n"
+-                f"{'-'*60}"
+-            )
+-
+-        self._run_dcr_checks(dataset)
+-        self.result_data = self.grillage_model.get_result_data()
+-
+-        # Dump the complete, un-filtered result data to JSON (no other side
+-        # effects). Writes tools/bridge_full_data.json. Off by default — set
+-        # self.dump_json = True to enable.
+-        if self.dump_json:
+-            from osdagbridge.core.bridge_types.plate_girder.results_data import dump_full_data
+-            dump_full_data(
+-                self.grillage_model.model,
+-                edge_dist=self.grillage_model.edge_dist or 0.0,
+-                # Use the envelope-augmented dataset so the Envelope ULS / Envelope
+-                # SLS pseudo load cases appear in the dump; falls back to
+-                # model.get_results() if absent.
+-                dataset=getattr(self.grillage_model, "_deduplicated_results", None),
+-            )
++    def _stage_cad_generation(self):
++        from osdagbridge.core.bridge_types.plate_girder.cad_generator import PlateGirderCADGenerator
++        
++        params = self.get_3d_cad_parameters()
++        bridge_logger.sub_step("CAD parameters prepared.")
++        
++        generator = PlateGirderCADGenerator()
++        self.cad_components = generator.generate(params)
++        bridge_logger.sub_step("3D CAD components generated successfully.")
+ 
++    def _stage_transverse_design(self):
+         self.crossbracing_design_results = self._design_cross_bracing_members()
+         self.output_dict["crossbracing_design_results"] = self.crossbracing_design_results
+-
+         self.end_diaphragm_design_results = self._design_end_diaphragm_members()
+         self.output_dict["end_diaphragm_design_results"] = self.end_diaphragm_design_results
++        return self.crossbracing_design_results
+ 
++    def design(self) -> None:
++        """
++        Run the full analysis/design pipeline.
++        Orchestrates the 14 linear stages mapping exactly to the revised architecture.
++        """
++        bridge_logger.analysis_start()
+ 
+-        # Deck slab design — writes "deck_design_results" into output_dict
+-        self.design_deck_slab()
++        try:
++            # Pre-stage: Unit conversions (must run before validation)
++            self._resolve_optimized_bounds_to_mm()
++            self._convert_girder_dims_mm_to_m()
++            
++            # Stage 1: Input Validation
++            self._run_stage("1", self._validate_inputs)
++            
++            # Stage 2: Bridge Layout Solving
++            self._run_stage("2", self._solve_bridge_layout)
++            
++            # Stage 3: Grillage Setup
++            self._run_stage("3", self._stage_grillage_setup)
++            
++            # Stage 4A: Dead Load Application
++            self._run_stage("4A", self.add_dead_loads)
++            
++            # Stage 4B: Live Load Application
++            self._run_stage("4B", self.add_live_loads)
++            
++            # Stage 4C: Wind Load Application
++            self._run_stage("4C", self.add_wind_loads)
++            
++            # Stage 4D: Temperature Load Application
++            self._run_stage("4D", self.add_temperature_load)
++            
++            # Stage 4E: Seismic Load Application
++            self._run_stage("4E", self.add_seismic_loads)
++            
++            # Stage 4F: Load Combination Envelope
++            self._run_stage("4F", self._stage_load_combinations)
++            
++            # Stage 4G: Structural Analysis
++            dataset = self._run_stage("4G", self._reanalyze_with_dedup)
++            dataset = self.create_envelope_load_case(dataset)
++            
++            # Print Summary
++            inp = self.input_dict
++            print(
++                f"\n{'-'*60}\n"
++                f"  PLATE GIRDER BRIDGE - DESIGN SUMMARY\n"
++                f"{'-'*60}\n"
++                f"  Span                  : {float(inp[KEY_SPAN]):.1f} m\n"
++                f"  Overall width         : {inp[KEY_TS_OVERALL_WIDTH]:.3f} m\n"
++                f"  No. of girders        : {inp[KEY_TS_NO_OF_GIRDERS]}\n"
++                f"  Girder spacing        : {inp[KEY_TS_GIRDER_SPACING] * 1e3:.1f} mm\n"
++                f"  Deck overhang         : {inp[KEY_TS_DECK_OVERHANG] * 1e3:.1f} mm\n"
++            )
++            # Per-girder cross-section block (each girder may differ).
++            for gi in range(self._girder_count()):
++                v = lambda key: self._girder_value(key, gi)
++                print(
++                    f"{'-'*60}\n"
++                    f"  GIRDER G{gi + 1} CROSS-SECTION (mm) / PROPERTIES (SI)\n"
++                    f"{'-'*60}\n"
++                    f"  Total depth      D    : {v(KEY_MP_GIRDER_DEPTH)                   * 1e3:.1f}\n"
++                    f"  Web depth        d_w  : {v(KEY_MP_GIRDER_WEB_DEPTH)               * 1e3:.1f}\n"
++                    f"  Web thickness    t_w  : {v(KEY_MP_GIRDER_WEB_THICKNESS)           * 1e3:.1f}\n"
++                    f"  Top flange width B_ft : {v(KEY_MP_GIRDER_TOP_FLANGE_WIDTH)        * 1e3:.1f}\n"
++                    f"  Top flange thk   T_ft : {v(KEY_MP_GIRDER_TOP_FLANGE_THICKNESS)    * 1e3:.1f}\n"
++                    f"  Bot flange width B_fb : {v(KEY_MP_GIRDER_BOTTOM_FLANGE_WIDTH)     * 1e3:.1f}\n"
++                    f"  Bot flange thk   T_fb : {v(KEY_MP_GIRDER_BOTTOM_FLANGE_THICKNESS) * 1e3:.1f}\n"
++                    f"  Area   A  : {v(KEY_MP_GIRDER_SECTIONAL_AREA):.6f} m^2\n"
++                    f"  I_z       : {v(KEY_MP_GIRDER_SECTIONAL_IZ):.6f} m^4\n"
++                    f"  I_y       : {v(KEY_MP_GIRDER_SECTIONAL_IY):.6f} m^4\n"
++                    f"  I_t (J)   : {v(KEY_MP_GIRDER_TORSION_CONSTANT_IT):.6f} m^3\n"
++                    f"{'-'*60}"
++                )
+ 
+-        # Compute derived bridge-component geometry (head diameter, head height, etc.)
+-        # and write results into output_dict before it is frozen.
+-        self.bridge_component_solver()
++            # Stage 5: Girder Design Checks
++            self._run_stage("5", self._run_dcr_checks, dataset)
++            self.result_data = self.grillage_model.get_result_data()
++
++            if self.dump_json:
++                from osdagbridge.core.bridge_types.plate_girder.results_data import dump_full_data
++                dump_full_data(
++                    self.grillage_model.model,
++                    edge_dist=self.grillage_model.edge_dist or 0.0,
++                    # Use the envelope-augmented dataset so the Envelope ULS / Envelope
++                    # SLS pseudo load cases appear in the dump; falls back to
++                    # model.get_results() if absent.
++                    dataset=getattr(self.grillage_model, "_deduplicated_results", None),
++                )
+ 
+-        # Pre-compute per-girder load-effect & deflection caches (needs solved
+-        # results). Run before the freeze so the per-girder deflections can be
+-        # persisted into output_dict — the report builds a ReportDataBridge from
+-        # output_dict only and has no access to the live _deflections_cache.
+-        self.compute_load_effects_cache()
+-        for _gi, _vals in (self._deflections_cache or {}).items():
+-            _live  = _vals.get("live_mm")
+-            _total = _vals.get("total_mm")
+-            if _live is not None:
+-                self.output_dict[f"{KEY_SD_DEFL_LIVE}.{_gi}"]  = round(float(_live), 3)   # only for report
+-            if _total is not None:
+-                self.output_dict[f"{KEY_SD_DEFL_TOTAL}.{_gi}"] = round(float(_total), 3)  # only for report
++            # Stage 6: Deck Slab Design
++            self.deck_design_results = self._run_stage("6", self.design_deck_slab)
++            
++            # Stage 7: Transverse Member Design
++            self.crossbracing_design_results = self._run_stage("7", self._stage_transverse_design)
++            
++            self.bridge_component_solver()
++            self.compute_load_effects_cache()
++            for _gi, _vals in (self._deflections_cache or {}).items():
++                _live = _vals.get("live_mm")
++                _total = _vals.get("total_mm")
++                if _live is not None:
++                    self.output_dict[f"{KEY_SD_DEFL_LIVE}.{_gi}"] = round(float(_live), 3)
++                if _total is not None:
++                    self.output_dict[f"{KEY_SD_DEFL_TOTAL}.{_gi}"] = round(float(_total), 3)
++            
++            # Stage 8: 3D CAD & Drawing Generation
++            self._run_stage("8", self._stage_cad_generation)
+ 
+-        # Freeze output_dict — no further writes allowed after this point
+-        self.output_dict = types.MappingProxyType(self.output_dict)
++            # Freeze output_dict — no further writes allowed after this point
++            self.output_dict = types.MappingProxyType(self.output_dict)
++            bridge_logger.analysis_complete()
++
++        except Exception as e:
++            bridge_logger.analysis_failed(str(e))
++            raise
+ 
+-        import pprint
+-        sep = "=" * 60
+-        print(f"\n{sep}\n  OUTPUT DICT (frozen) — {len(self.output_dict)} keys\n{sep}")
+ 
+     def _export_cad_figures(self, cad_generator) -> dict:
+         """
+@@ -849,6 +916,7 @@ def __init__(self):
+             len(figure_paths), figures_dir)
+         return figure_paths
+ 
++
+     def generate_design_report(self, request, cad_generator, is_preview=False):
+         """Compile the final PDF design report."""
+         from osdagbridge.core.reports.report_generator import build_report_payload, generate_report
+@@ -1233,6 +1301,8 @@ def add_live_loads(self) -> None:
+         """
+         model = self.grillage_model
+         model.add_vehicle_load_cases_from_combinations()
++        bridge_logger.check_cancel()
++        
+         model.create_moving_vehicle_load_cases()
+ 
+     # ─────────────────────────────────────────────────────────────────────────
+@@ -1258,9 +1328,13 @@ def add_wind_loads(self) -> None:
+ 
+         # ── Wind speed / terrain ─────────────────────────────────────────
+         basic_wind_speed = float(ai.get("basic_wind_speed") or 33.0)
+-        height_for_pz    = float(ai.get("avg_exposed_height") or 10.0)
+-        terrain_raw      = str(ai.get("terrain_type") or "Plain Terrain")
+-        terrain          = "plain" if "plain" in terrain_raw.lower() else "obstructed"
++        if basic_wind_speed == 0.0:
++            bridge_logger.info("Wind load absent (speed=0); skipping.")
++            return
++
++        height_for_pz = float(ai.get("avg_exposed_height") or 10.0)
++        terrain_raw   = str(ai.get("terrain_type") or "Plain Terrain")
++        terrain       = "plain" if "plain" in terrain_raw.lower() else "obstructed"
+ 
+         # ── Exposed height components ────────────────────────────────────
+         railing_height       = float(ai.get("railing_height")       or 0.0)
+@@ -1742,11 +1816,10 @@ def add_temperature_load(self) -> None:
+         Delegates to BridgeGrillageModel.create_temperature_load().
+         """
+         tl_raw = self.input_dict.get("temperature_load_kN_m2")
+-        if not tl_raw:
++        if not tl_raw or float(tl_raw) == 0.0:
++            bridge_logger.info("Temperature load absent; skipping.")
+             return
+         tl_kN_m2 = float(tl_raw)
+-        if tl_kN_m2 == 0.0:
+-            return
+         self.grillage_model.create_temperature_load(
+             temperature_load_kN_m2=tl_kN_m2,
+             partial_safety_factor=1.0,
+@@ -1935,7 +2008,9 @@ def analyze(self):
+             Results dataset containing displacements and forces for all load
+             cases, indexed by Loadcase, Node/Element, and Component.
+         """
+-        return self.grillage_model.analyze()
++        bridge_logger.check_cancel()
++        result = self.grillage_model.analyze()
++        return result
+ 
+     def create_governing_ll_load_case(self, dataset, partial_safety_factor: float = 1.0):
+         """
+@@ -1972,6 +2047,7 @@ def _reanalyze_with_dedup(self):
+         """
+         m = self.grillage_model.model
+         m.analyze()
++        
+         ds = m.get_results()
+ 
+         lc_vals = ds.coords["Loadcase"].values
+@@ -2128,6 +2204,7 @@ def _run_dcr_checks(self, dataset) -> None:
+             print_report=True,
+         )
+         self._dcr_engine = engine
++        bridge_logger.check_cancel()
+         self.design_results = design_results
+ 
+         # Write every output into output_dict while it is still mutable.
+@@ -2166,6 +2243,7 @@ def _design_cross_bracing_members(self) -> dict:
+         
+         cb.print_critical_forces(forces_dict)
+ 
++        bridge_logger.check_cancel()
+         pair_designs = cb.run_member_designs(forces_dict)
+         self.output_dict["crossbracing_forces_dict"] = forces_dict
+ 
+@@ -3014,12 +3092,8 @@ def design_deck_slab(self) -> dict:
+         # keyed to common.KEY_DD_*.
+         self.output_dict["deck_report_values"] = report_values
+ 
+-        import pprint
+         sep = "=" * 60
+         print(f"\n{sep}\n  DECK SLAB DESIGN RESULTS\n{sep}")
+-        # pprint the structured summary; print the design-check report as text
+-        summary = {k: v for k, v in result.items() if k != "deck_design_check"}
+-        pprint.pprint(summary, indent=4, width=120)
+         if result.get("deck_design_check"):
+             print(result["deck_design_check"])
+         print(sep)
+diff --git a/src/osdagbridge/core/utils/logger.py b/src/osdagbridge/core/utils/logger.py
+index c99a36550..f6592180e 100644
+--- a/src/osdagbridge/core/utils/logger.py
++++ b/src/osdagbridge/core/utils/logger.py
+@@ -1,3 +1,174 @@
+-"""Logging utilities (stub)"""
++"""Bridge analysis and design structured logger."""
+ import logging
++import time
++from datetime import datetime
++from typing import Callable, Optional, List
++
+ log = logging.getLogger("osdagbridge")
++_SEP = "-" * 45
++
++class BridgeLogger:
++    """
++    Singleton logger callback bridge for the plate-girder design pipeline.
++    Routes log messages to the UI without backend depending on Qt.
++    """
++    STAGE_MAP = [
++        ("1", "INPUT VALIDATION"),
++        ("2", "BRIDGE LAYOUT SOLVING"),
++        ("3", "GRILLAGE SETUP"),
++        ("4A", "DEAD LOAD APPLICATION"),
++        ("4B", "LIVE LOAD APPLICATION"),
++        ("4C", "WIND LOAD APPLICATION"),
++        ("4D", "TEMPERATURE LOAD APPLICATION"),
++        ("4E", "SEISMIC LOAD APPLICATION"),
++        ("4F", "LOAD COMBINATION ENVELOPE"),
++        ("4G", "STRUCTURAL ANALYSIS"),
++        ("5", "GIRDER DESIGN CHECKS"),
++        ("6", "DECK SLAB DESIGN"),
++        ("7", "TRANSVERSE MEMBER DESIGN"),
++        ("8", "3D CAD & DRAWING GENERATION"),
++    ]
++
++    _instance: Optional["BridgeLogger"] = None
++
++    def __init__(self) -> None:
++        self._callbacks: List[Callable[[str, str], None]] = []
++        self._cancel_pollers: List[Callable[[], bool]] = []
++        self._cancelled: bool = False
++        self._start_time: float = 0.0
++
++    @classmethod
++    def get_instance(cls) -> "BridgeLogger":
++        if cls._instance is None:
++            cls._instance = cls()
++        return cls._instance
++
++    def add_callback(self, callback: Callable[[str, str], None]) -> None:
++        if callback not in self._callbacks:
++            self._callbacks.append(callback)
++
++    def remove_callback(self, callback: Callable[[str, str], None]) -> None:
++        if callback in self._callbacks:
++            self._callbacks.remove(callback)
++
++    def add_cancel_poller(self, poller: Callable[[], bool]) -> None:
++        if poller not in self._cancel_pollers:
++            self._cancel_pollers.append(poller)
++
++    def remove_cancel_poller(self, poller: Callable[[], bool]) -> None:
++        if poller in self._cancel_pollers:
++            self._cancel_pollers.remove(poller)
++
++    @staticmethod
++    def _ts() -> str:
++        return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
++
++    def _emit(self, raw: str, level: str = "info") -> None:
++        log.info(raw)
++        for cb in list(self._callbacks):
++            try:
++                cb(raw, level)
++            except Exception:
++                pass
++
++    def _blank(self) -> None:
++        log.info("")  # Visual separator in raw Python log only; not sent to UI callbacks
++
++    def info(self, message: str) -> None:
++        self._emit(f"[{self._ts()}]   {message}", "info")
++
++    def success(self, message: str) -> None:
++        self._emit(f"[{self._ts()}]   {message}", "success")
++
++    def warning(self, message: str) -> None:
++        self._emit(f"[{self._ts()}]   WARNING : {message}", "warning")
++
++    def error(self, message: str) -> None:
++        self._emit(f"[{self._ts()}]   ERROR : {message}", "error")
++
++    def analysis_start(self) -> None:
++        self._cancelled = False
++        self._start_time = time.time()
++        self._blank()
++        self._emit(f"[{self._ts()}] {_SEP} S T A R T I N G   A N A L Y S I S", "info")
++        self._blank()
++
++    def analysis_complete(self) -> None:
++        elapsed = time.time() - self._start_time
++        self._blank()
++        self._emit(f"[{self._ts()}] {_SEP} A N A L Y S I S   C O M P L E T E", "success")
++        self._emit(f"[{self._ts()}]   TOTAL SOLUTION TIME .. : {elapsed:.2f} [SEC]", "success")
++        self._emit(f"[{self._ts()}] {'=' * 60}", "success")
++        self._blank()
++
++    def analysis_failed(self, reason: str) -> None:
++        elapsed = time.time() - self._start_time
++        self._blank()
++        self._emit(f"[{self._ts()}] {_SEP} A N A L Y S I S   F A I L E D", "error")
++        self._emit(f"[{self._ts()}]   REASON  .. : {reason}", "error")
++        self._emit(f"[{self._ts()}]   ELAPSED .. : {elapsed:.2f} [SEC]", "error")
++        self._blank()
++
++    def stage_start(self, stage: str) -> None:
++        idx = next((i for i, (sid, name) in enumerate(self.STAGE_MAP) if sid == stage), -1)
++        name = self._stage_name(stage)
++        self._blank()
++        
++        if idx != -1:
++            pct = int(idx / len(self.STAGE_MAP) * 100)
++            self._emit(
++                f"[{self._ts()}]   STAGE {stage} : {name}  [{pct}%]",
++                "info"
++            )
++        else:
++            self._emit(
++                f"[{self._ts()}]   STAGE {stage} : {name}",
++                "info"
++            )
++            
++        if idx != -1:
++            self.stage_progress(idx)
++
++    def stage_complete(self, stage: str) -> None:
++        idx = next((i for i, (sid, name) in enumerate(self.STAGE_MAP) if sid == stage), -1)
++        name = self._stage_name(stage)
++        
++        if idx != -1:
++            pct = int((idx + 1) / len(self.STAGE_MAP) * 100)
++            self._emit(
++                f"[{self._ts()}]   STAGE {stage} COMPLETE [{pct}%] : {name}",
++                "success"
++            )
++            self.stage_progress(idx + 1)
++        else:
++            self._emit(
++                f"[{self._ts()}]   STAGE {stage} COMPLETE : {name}",
++                "success"
++            )
++
++    def stage_progress(self, stages_done: int) -> None:
++        pct = int(stages_done / len(self.STAGE_MAP) * 100)
++        self._emit(f"__progress__{pct}", "progress")
++        
++    def sub_step(self, message: str) -> None:
++        """Log a named sub-step."""
++        self._emit(f"[{self._ts()}]     {message}", "info")
++
++    def cancel(self) -> None:
++        self._cancelled = True
++
++    def check_cancel(self) -> None:
++        if any(poller() for poller in list(self._cancel_pollers)):
++            self._cancelled = True
++            
++        if self._cancelled:
++            self._cancelled = False
++            raise RuntimeError("Analysis cancelled by user")
++
++    def _stage_name(self, stage: str) -> str:
++        for sid, name in self.STAGE_MAP:
++            if sid == stage:
++                return name
++        return "UNKNOWN"
++
++bridge_logger = BridgeLogger.get_instance()
+diff --git a/src/osdagbridge/desktop/ui/dialogs/loading_popup.py b/src/osdagbridge/desktop/ui/dialogs/loading_popup.py
+index 30f1c7225..33c9d4461 100644
+--- a/src/osdagbridge/desktop/ui/dialogs/loading_popup.py
++++ b/src/osdagbridge/desktop/ui/dialogs/loading_popup.py
+@@ -1,189 +1,342 @@
+ import sys
++import re
++import queue
+ import multiprocessing as mp
+-from PySide6.QtWidgets import QApplication, QVBoxLayout, QDialog, QLabel
+-from PySide6.QtCore import Qt, QTimer
+-from PySide6.QtGui import QPainter, QColor, QPen, QIcon
++from PySide6.QtWidgets import QApplication, QVBoxLayout, QHBoxLayout, QDialog, QLabel, QProgressBar, QPushButton, QTextEdit, QWidget
++from PySide6.QtCore import Qt, QTimer, QPoint
++from PySide6.QtGui import QPainter, QColor, QPen, QFont, QIcon
+ 
+-class CircularProgressWidget(QLabel):
+-    def __init__(self, is_light_theme, parent=None):
++from osdagbridge.core.utils.logger import bridge_logger
++
++# Green spinner animation
++class _SpinnerLabel(QLabel):
++    def __init__(self, parent=None):
+         super().__init__(parent)
+         self.angle = 0
+-        self.is_light_theme = is_light_theme
+-        self.setFixedSize(100, 100)
+-        
+-        # Higher frame rate for smoother motion
+-        self.timer = QTimer()
+-        self.timer.timeout.connect(self.rotate)
+-        # ~60 FPS for ultra smooth animation
+-        self.timer.start(16)
+-    
+-    def rotate(self):
+-        # Smaller increment for ultra-smooth rotation (3 degrees instead of 6)
++        self.setFixedSize(24, 24)
++        self.setStyleSheet("border: none; background: transparent;")
++        self._timer = QTimer(self)
++        self._timer.timeout.connect(self._tick)
++        self._timer.start(16)
++
++    def _tick(self):
+         self.angle = (self.angle - 6) % 360
+         self.update()
+-    
++
+     def paintEvent(self, event):
+-        painter = QPainter(self)
+-        
+-        # Enable high-quality rendering
+-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+-        
+-        # Calculate center and radius using integers from the start
+-        rect = self.rect()
+-        center_x = rect.width() // 2
+-        center_y = rect.height() // 2
+-        radius = min(center_x, center_y) - 12
+-        
+-        # Ensure all coordinates are integers
+-        x = center_x - radius
+-        y = center_y - radius
+-        w = 2 * radius
+-        h = 2 * radius
+-        
+-        # Set up pen with precise width
+-        pen = QPen()
+-        pen.setWidthF(3.0)  # Use floating point width
++        p = QPainter(self)
++        p.setRenderHint(QPainter.RenderHint.Antialiasing)
++        r = self.rect().adjusted(3, 3, -3, -3)
++        pen = QPen(QColor(0x90, 0xAF, 0x13))
++        pen.setWidthF(2.5)
+         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+-        
+-        # Draw background circle with subtle color
+-        pen.setColor(QColor(230, 230, 230))  # Lighter background
+-        painter.setPen(pen)
+-        painter.drawEllipse(x, y, w, h)
+-        
+-        # Draw progress arc with precise positioning
+-        # Simplified theme detection - you can pass theme via pipe if needed
+-        if self.is_light_theme:
+-            pen.setColor(QColor(0x90, 0xAF, 0x13))  #90AF13
+-        else:
+-            pen.setColor(QColor(0x6B, 0x7D, 0x20))  #6B7D20
+-        painter.setPen(pen)
+-        
+-        # Use integer angles
+-        start_angle = int(self.angle * 16)  # Qt uses 16ths of a degree
+-        span_angle = 80 * 16  # Arc span
+-        
+-        painter.drawArc(x, y, w, h, start_angle, span_angle)
+-    
+-    def stop_animation(self):
+-        self.timer.stop()
++        p.setPen(pen)
++        p.drawArc(r, int(self.angle * 16), 80 * 16)
++
++    def stop(self):
++        self._timer.stop()
+ 
+ 
+-class ModernLoadingDialog(QDialog):
+-    def __init__(self, parent=None, is_light_theme=True):
++# Progress dialog
++class AnalysisProgressDialog(QDialog):
++    def __init__(self, cancel_event, is_light_theme=True, parent=None):
+         super().__init__(parent)
+-        self.is_light_theme = is_light_theme
+-        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+-        self.setModal(False)  # Changed to False since it's in separate process
+-        self.setFixedSize(220, 170)
++        self._cancel_event = cancel_event
++        self._is_light = is_light_theme
++        first_stage_name = "INPUT VALIDATION"
++        total_stages = 14
++        if bridge_logger.STAGE_MAP:
++            first_stage_name = bridge_logger.STAGE_MAP[0][1]
++            total_stages = len(bridge_logger.STAGE_MAP)
++        self._stage_list = [sid for sid, _ in bridge_logger.STAGE_MAP]
++        self._current_stage_text = f"STAGE 1/{total_stages} : {first_stage_name}"
++        self._current_pct = 0
++
++        self.setWindowFlags(
++            Qt.WindowType.FramelessWindowHint
++            | Qt.WindowType.Window
++        )
++        self.setModal(False)
++        self.setFixedSize(500, 400)
++        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
++        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
++
+         try:
+             self.setWindowIcon(QIcon(":/images/osdag_logo.png"))
+-        except:
+-            pass  # Ignore if icon not available
+-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+-        # Keep window on top
+-        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+-        
+-        # Set up layout
+-        layout = QVBoxLayout()
+-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+-        layout.setSpacing(15)
+-        layout.setContentsMargins(12, 12, 12, 12)
+-        
+-        # Add circular progress widget
+-        self.circular_progress = CircularProgressWidget(is_light_theme)
+-        layout.addWidget(self.circular_progress, alignment=Qt.AlignmentFlag.AlignCenter)
+-        
+-        # Add loading text
+-        self.loading_label = QLabel("Loading...")
+-        self.loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+-        self.loading_label.setObjectName("loading_label")
+-        if self.is_light_theme:
+-            self.loading_label.setStyleSheet("""
+-                QLabel#loading_label{
+-                    font-size: 15px;
+-                    font-weight: 500;
+-                    color: #444444;
+-                    margin-top: 5px;
+-                }
+-            """)
+-        else:
+-            self.loading_label.setStyleSheet("""
+-                QLabel#loading_label{
+-                    font-size: 15px;
+-                    font-weight: 500;
+-                    color: #D0D0D0;
+-                    margin-top: 5px;
+-                }
+-            """)
+-
+-        layout.addWidget(self.loading_label)
+-        self.setLayout(layout)
+-        
+-        # Center on screen
+-        self.center_on_screen()
+-    
+-    def center_on_screen(self):
+-        """Center the dialog in the middle of the screen"""
+-        screen = QApplication.primaryScreen()
+-        screen_geometry = screen.availableGeometry()
+-        
+-        x = (screen_geometry.width() - self.width()) // 2
+-        y = (screen_geometry.height() - self.height()) // 2
++        except Exception:
++            pass
++
++        self._build_ui()
++        self._center()
++
++    def _build_ui(self):
++        bg = "#FFFFFF" if self._is_light else "#2C2C2C"
++        fg = "#1F1F1F" if self._is_light else "#D0D0D0"
++        sub_fg = "#777777" if self._is_light else "#A0A0A0"
++        log_bg = "#F8F8F8" if self._is_light else "#1E1E1E"
++        log_fg = "#555555" if self._is_light else "#A0A0A0"
++        log_bdr = "#DDDDDD" if self._is_light else "#444444"
++        btn_bdr = "#CCCCCC" if self._is_light else "#555555"
++        bar_bg = "#E8E8E8" if self._is_light else "#444444"
++
++        self.setStyleSheet(f"""
++            QDialog {{
++                background-color: #90AF13;
++            }}
++        """)
++
++        root = QVBoxLayout(self)
++        root.setContentsMargins(2, 2, 2, 2)
++        root.setSpacing(0)
++
++        title_row = QWidget()
++        title_row.setObjectName("title_row")
++        title_row.setStyleSheet(f"QWidget#title_row {{ background-color: {bg}; border-bottom: 2px solid #90AF13; }}")
++        title_row.setFixedHeight(36)
++        tr_layout = QHBoxLayout(title_row)
++        tr_layout.setContentsMargins(10, 0, 10, 2)
++        tr_layout.setSpacing(8)
++
++        self._spinner = _SpinnerLabel()
++        tr_layout.addWidget(self._spinner)
++
++        brand_lbl = QLabel("Osdag")
++        brand_lbl.setStyleSheet(
++            "color: #90AF13; font-weight: 700; font-size: 12px; "
++            "letter-spacing: 1px; border: none; background: transparent;"
++        )
++        tr_layout.addWidget(brand_lbl)
++
++        dot_lbl = QLabel("·")
++        dot_lbl.setStyleSheet("color: #CCCCCC; font-size: 13px; border: none; background: transparent;")
++        tr_layout.addWidget(dot_lbl)
++
++        title_lbl = QLabel("Analysis running in background")
++        title_lbl.setStyleSheet(
++            f"color: {fg}; font-weight: 600; font-size: 11px; "
++            "border: none; background: transparent;"
++        )
++        tr_layout.addWidget(title_lbl)
++        tr_layout.addStretch()
++
++        title_row._drag_pos = QPoint()
++
++        def _press(ev):
++            if ev.button() == Qt.MouseButton.LeftButton:
++                title_row._drag_pos = ev.globalPosition().toPoint() - self.frameGeometry().topLeft()
++
++        def _move(ev):
++            if ev.buttons() == Qt.MouseButton.LeftButton:
++                self.move(ev.globalPosition().toPoint() - title_row._drag_pos)
++
++        title_row.mousePressEvent = _press
++        title_row.mouseMoveEvent = _move
++
++        root.addWidget(title_row)
++
++        content = QWidget()
++        content.setStyleSheet(f"background-color: {bg};")
++        c = QVBoxLayout(content)
++        c.setContentsMargins(16, 14, 16, 14)
++        c.setSpacing(10)
++
++        # Status Card grouping high-level progress details
++        self._status_card = QWidget()
++        self._status_card.setObjectName("status_card")
++        self._status_card.setStyleSheet(f"""
++            QWidget#status_card {{
++                background-color: {log_bg};
++                border: 1px solid {log_bdr};
++                border-radius: 6px;
++            }}
++        """)
++        card_layout = QVBoxLayout(self._status_card)
++        card_layout.setContentsMargins(12, 10, 12, 10)
++        card_layout.setSpacing(6)
++
++        # Stage label (Main status)
++        self._stage_lbl = QLabel(f"{self._current_stage_text} [0%]")
++        self._stage_lbl.setStyleSheet(
++            f"color: {fg}; font-weight: 700; font-size: 12px; border: none; background: transparent;"
++        )
++        self._stage_lbl.setWordWrap(True)
++        card_layout.addWidget(self._stage_lbl)
++
++        # Progress Bar (Sleeker, 6px high)
++        self._progress = QProgressBar()
++        self._progress.setRange(0, 100)
++        self._progress.setValue(0)
++        self._progress.setFixedHeight(6)
++        self._progress.setTextVisible(False)
++        self._progress.setStyleSheet(f"""
++            QProgressBar {{
++                background-color: {bar_bg};
++                border-radius: 3px;
++                border: none;
++            }}
++            QProgressBar::chunk {{
++                background-color: #90AF13;
++                border-radius: 3px;
++            }}
++        """)
++        card_layout.addWidget(self._progress)
++
++        c.addWidget(self._status_card)
++
++        self._log = QTextEdit()
++        self._log.setReadOnly(True)
++        self._log.setFont(QFont("Courier New", 8))
++        self._log.setStyleSheet(f"""
++            QTextEdit {{
++                background-color: {log_bg};
++                color: {log_fg};
++                border: 1px solid {log_bdr};
++                border-radius: 4px;
++            }}
++        """)
++        c.addWidget(self._log)
++
++        self._stop_btn = QPushButton("Stop Analysis")
++        self._stop_btn.setFixedHeight(30)
++        self._stop_btn.setStyleSheet(f"""
++            QPushButton {{
++                background-color: {bg};
++                color: {fg};
++                border: 1px solid {btn_bdr};
++                border-radius: 5px;
++                font-size: 11px;
++                font-weight: 500;
++                padding: 0 20px;
++            }}
++            QPushButton:hover {{
++                background-color: #90AF13;
++                color: white;
++                border-color: #90AF13;
++            }}
++            QPushButton:pressed {{
++                background-color: #6B7D20;
++                color: white;
++            }}
++            QPushButton:disabled {{
++                background-color: {"#F0F0F0" if self._is_light else "#3A3A3A"};
++                color: {"#AAAAAA" if self._is_light else "#666666"};
++                border-color: {"#DDDDDD" if self._is_light else "#444444"};
++            }}
++        """)
++        self._stop_btn.clicked.connect(self._on_stop)
++
++        btn_row = QHBoxLayout()
++        btn_row.addStretch()
++        btn_row.addWidget(self._stop_btn)
++        btn_row.addStretch()
++        c.addLayout(btn_row)
++
++        root.addWidget(content)
++
++    def _center(self):
++        screen = QApplication.primaryScreen().availableGeometry()
++        self.move(
++            (screen.width() - self.width()) // 2,
++            (screen.height() - self.height()) // 2,
++        )
++
++    def handle_message(self, msg: str, level: str) -> None:
++        if level == "progress":
++            try:
++                pct = int(msg.replace("__progress__", ""))
++                self._current_pct = pct
++                self._progress.setValue(pct)
++                if hasattr(self, '_current_stage_text') and self._current_stage_text:
++                    self._stage_lbl.setText(f"{self._current_stage_text} [{pct}%]")
++            except ValueError:
++                pass
++            return
++
++        color = {
++            "error":   "#FF4444",
++            "success": "#00BB00",
++            "warning": "#FFA500",
++        }.get(level, "#888888")
++
++        html_msg = (
++            msg.replace("&", "&amp;")
++               .replace("<", "&lt;")
++               .replace(">", "&gt;")
++        )
++        # Smart scroll down only if the user was already at the bottom (with a 15px tolerance)
++        scrollbar = self._log.verticalScrollBar()
++        was_at_bottom = scrollbar.value() >= scrollbar.maximum() - 15
++
++        self._log.append(
++            f'<span style="color:{color}; white-space:pre;">{html_msg}</span>'
++        )
+         
+-        self.move(x, y)
+-    
++        if was_at_bottom:
++            scrollbar.setValue(scrollbar.maximum())
++        bare = msg.split("]", 1)[-1].strip() if "]" in msg else msg.strip()
++        if not bare:
++            return
++
++        if "STAGE" in bare.upper() and ":" in bare:
++            try:
++                parts = bare.split(":", 1)
++                stage_part = parts[0].strip() # e.g. "STAGE 8 COMPLETE [100%]"
++
++                # Strip bracketed percentage (e.g. [100%]) from stage_part
++                stage_part_clean = re.sub(r'\s*\[\d+%\s*\]$', '', stage_part)
++                stage_id = stage_part_clean.replace("STAGE", "").replace("COMPLETE", "").strip()
++
++                if stage_id in self._stage_list:
++                    idx = self._stage_list.index(stage_id) + 1
++                    name = bridge_logger.STAGE_MAP[idx - 1][1]
++                    is_complete = "COMPLETE" in stage_part.upper()
++                    suffix = " COMPLETE" if is_complete else ""
++                    clean_bare = f"STAGE {idx}/{len(self._stage_list)}{suffix} : {name}"
++                else:
++                    clean_bare = re.sub(r'\s*\[\d+%\s*\]$', '', bare)
++            except Exception:
++                clean_bare = re.sub(r'\s*\[\d+%\s*\]$', '', bare)
++
++            self._current_stage_text = clean_bare
++            self._stage_lbl.setText(f"{clean_bare} [{self._current_pct}%]")
++
++    def _on_stop(self):
++        self._cancel_event.set()
++        self._stage_lbl.setText("Stopping analysis…")
++        self._stop_btn.setEnabled(False)
++
+     def closeEvent(self, event):
+-        self.circular_progress.stop_animation()
++        self._spinner.stop()
+         super().closeEvent(event)
+ 
+-    def paintEvent(self, event):
+-        painter = QPainter(self)
+-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+-        
+-        rect = self.rect().adjusted(0, 0, -1, -1)
+-        radius = 12
+-        
+-        # Fill rounded rectangle
+-        painter.setPen(Qt.PenStyle.NoPen)
+-        if self.is_light_theme:
+-            painter.setBrush(QColor(255, 255, 255, 250))
+-        else:
+-            painter.setBrush(QColor(56, 56, 56, 250))
+-        painter.drawRoundedRect(rect, radius, radius)
+-        
+-        # Draw subtle border
+-        pen = QPen(QColor(200, 200, 200, 204))
+-        pen.setWidth(1)
+-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+-        painter.setPen(pen)
+-        painter.setBrush(Qt.BrushStyle.NoBrush)
+-        painter.drawRoundedRect(rect, radius, radius)
+-        
+-        super().paintEvent(event)
+-
+ 
+-def run_loading_dialog_process(stop_event, is_light_theme=True):
+-    """
+-    Function to run in separate process
+-    Args:
+-        stop_event: multiprocessing.Event to signal when to close
+-        is_light_theme: bool indicating theme preference
+-    """
++def run_loading_dialog_process(stop_event, is_light_theme=True, label_queue=None, cancel_event=None):
++    """Entry point for the subprocess that owns the loading dialog window."""
+     app = QApplication(sys.argv)
+-    dialog = ModernLoadingDialog(is_light_theme=is_light_theme)
+-    
+-    # Check stop event periodically
++    dialog = AnalysisProgressDialog(cancel_event, is_light_theme=is_light_theme)
++
++    # Poll stop event; dispatch queued messages every 50ms
+     timer = QTimer()
+-    timer.timeout.connect(lambda: dialog.close() if stop_event.is_set() else None)
+-    timer.start(100)  # Check every 100ms
+-    
++    def check_events():
++        if stop_event.is_set():
++            dialog.close()
++            return
++        if label_queue is not None:
++            while True:
++                try:
++                    item = label_queue.get_nowait()
++                    dialog.handle_message(item["msg"], item["level"])
++                except queue.Empty:
++                    break
++                except Exception:
++                    break
++    timer.timeout.connect(check_events)
++    timer.start(50)
++
+     dialog.show()
+     app.exec()
+ 
++
+ class LoadingDialogManager:
+     """
+     Manager class to control the loading dialog.
+@@ -193,6 +346,8 @@ class LoadingDialogManager:
+     def __init__(self, is_light_theme=True):
+         self.process = None
+         self.stop_event = None
++        self.label_queue = None
++        self.cancel_event = mp.Event()
+         self.is_light_theme = is_light_theme
+         self._dialog = None  # For in-process mode
+         
+@@ -202,21 +357,23 @@ def __init__(self, is_light_theme=True):
+     
+     def show(self):
+         """Show the loading dialog"""
++        self.cancel_event.clear()
+         if self._use_process:
+             # Windows/macOS - use separate process
+             if self.process is not None and self.process.is_alive():
+                 return  # Already running
+             
+             self.stop_event = mp.Event()
++            self.label_queue = mp.Queue()
+             self.process = mp.Process(
+                 target=run_loading_dialog_process,
+-                args=(self.stop_event, self.is_light_theme)
++                args=(self.stop_event, self.is_light_theme, self.label_queue, self.cancel_event)
+             )
+             self.process.start()
+         else:
+             # Linux - use in-process dialog to avoid duplicate window issues
+             if self._dialog is None:
+-                self._dialog = ModernLoadingDialog(is_light_theme=self.is_light_theme)
++                self._dialog = AnalysisProgressDialog(self.cancel_event, is_light_theme=self.is_light_theme)
+             self._dialog.show()
+     
+     def hide(self):
+@@ -229,13 +386,31 @@ def hide(self):
+                     self.process.terminate()  # Force terminate if still running
+                 self.process = None
+                 self.stop_event = None
++                self.label_queue = None
+         else:
+-            # Linux - close in-process dialog
++            # Linux in-process mode: just hide the dialog
+             if self._dialog is not None:
+                 self._dialog.hide()
+-                self._dialog.circular_progress.stop_animation()
++                if hasattr(self._dialog, '_spinner'):
++                    self._dialog._spinner.stop()
+                 self._dialog = None
+-    
++
++    def send_message(self, msg: str, level: str) -> None:
++        # Send message to dialog queue
++        if self._use_process:
++            if self.label_queue is not None:
++                try:
++                    self.label_queue.put_nowait({"msg": msg, "level": level})
++                except Exception:
++                    pass
++        else:
++            if self._dialog is not None and hasattr(self._dialog, 'handle_message'):
++                self._dialog.handle_message(msg, level)
++
++    def is_cancelled(self) -> bool:
++        # Check if Stop was clicked
++        return self.cancel_event.is_set()
++
+     def __del__(self):
+         """Cleanup when manager is destroyed"""
+-        self.hide()
+\ No newline at end of file
++        self.hide()
+diff --git a/src/osdagbridge/desktop/ui/docks/log_dock.py b/src/osdagbridge/desktop/ui/docks/log_dock.py
+index 37f28d335..1a407b551 100644
+--- a/src/osdagbridge/desktop/ui/docks/log_dock.py
++++ b/src/osdagbridge/desktop/ui/docks/log_dock.py
+@@ -2,18 +2,27 @@
+ Log dock widget for Osdag GUI.
+ Displays log messages and status updates.
+ """
+-from PySide6.QtWidgets import QWidget, QVBoxLayout, QTextEdit, QLabel
++
++from PySide6.QtWidgets import QWidget, QVBoxLayout, QTextEdit, QLabel, QApplication
+ from PySide6.QtCore import Qt, QDateTime
+ 
++from osdagbridge.core.utils.logger import bridge_logger
++
++
+ class LogDock(QWidget):
+     def __init__(self, parent=None):
+         super().__init__(parent)
+         # Ensures automatic deletion when closed
+         self.setAttribute(Qt.WA_DeleteOnClose, True)
+-        self.is_visible = True
+         self.setObjectName("logs_dock")
+         self.init_ui()
+-        self.adjust_size()
++        # Register with the singleton logger so log messages arrive in real time
++        bridge_logger.add_callback(self.append_log)
++
++    def closeEvent(self, event):
++        # Deregister callback when the dock is closed to prevent stale references
++        bridge_logger.remove_callback(self.append_log)
++        super().closeEvent(event)
+ 
+     def init_ui(self):
+         # Create layout for the log dock
+@@ -34,55 +43,57 @@ def init_ui(self):
+         layout.addWidget(self.log_display)
+ 
+         # Add init log text matching
+-        self.append_log(f"[{QDateTime.currentDateTime().toString('yyyy-MM-dd hh:mm:ss')}] Log initialized", "info")
++        self.append_log(
++            f"[{QDateTime.currentDateTime().toString('yyyy-MM-dd hh:mm:ss')}] Log initialized",
++            "info",
++        )
+ 
+         self.setLayout(layout)
+         self.show()  # Show init text
+ 
+     def append_log(self, message, log_level="info"):
+         """Append a message to the log display with specified color."""
++        if log_level == "progress":
++            try:
++                pct = int(message.replace("__progress__", ""))
++                if pct == 0:
++                    self.log_window_title.setText("Log Window")
++                    self.log_display.verticalScrollBar().setValue(
++                        self.log_display.verticalScrollBar().maximum()
++                    )
++                elif pct >= 100:
++                    self.log_window_title.setText("Log Window  –  Complete (100%)")
++                else:
++                    self.log_window_title.setText(f"Log Window  –  Analysing… {pct}%")
++            except ValueError:
++                pass
++            QApplication.processEvents()
++            return
++
+         if log_level == "error":
+             color = "#FF0000"  # Red for errors
+-        elif log_level == "info":
+-            color = "#A6A6A6"  # Black for info
++        elif log_level == "info" or log_level == "stdout_print":
++            color = "#A6A6A6"  # Black/Grey for info
+         elif log_level == "success":
+             color = "#008000"  # Green for success
+-
+-        formatted_message = f"<span style=\"color: {color};\">{message}</span>"
+-        self.log_display.append(formatted_message)
+-        self.log_display.ensureCursorVisible()
+-
+-    def toggle_log_dock(self):
+-        """Toggle the visibility of the log dock."""
+-        self.is_visible = not self.is_visible
+-        if self.is_visible:
+-            self.show()
+-            self.adjust_size()
+-            self.move(0, self.parent().height() - self.height())
++        elif log_level == "warning":
++            color = "#FFA500"  # Orange for warnings
+         else:
+-            self.hide()
++            color = "#A6A6A6"
+ 
+-    def adjust_size(self):
+-        """Adjust the size of the log dock based on input and output dock states."""
+-        parent = self.parent()
+-        if not parent:
+-            return
+-        if parent.input_dock is None or parent.output_dock is None:
+-            return
++        # Smart scroll down only if the user was already at the bottom (with a 15px tolerance)
++        scrollbar = self.log_display.verticalScrollBar()
++        was_at_bottom = scrollbar.value() >= scrollbar.maximum() - 15
+ 
+-        input_dock = parent.input_dock
+-        output_dock = parent.output_dock
+-
+-        # Calculate available width
+-        parent_width = parent.width()
+-        input_dock_width = input_dock.width() if input_dock.isVisible() else 0
+-        output_dock_width = output_dock.width() if output_dock.isVisible() else 0
+-        available_width = parent_width - input_dock_width - output_dock_width
+-
+-        # Set log dock size
+-        default_height = 150  # Fixed height for log dock
+-        self.setFixedSize(available_width, default_height)
++        # Escape HTML symbols to avoid rendering issues
++        escaped_message = (
++            message.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
++        )
++        formatted_message = (
++            f'<span style="color: {color}; white-space: pre;">{escaped_message}</span>'
++        )
++        self.log_display.append(formatted_message)
+ 
+-        # Update position if visible
+-        if self.is_visible:
+-            self.move(0, parent.height() - default_height)
+\ No newline at end of file
++        if was_at_bottom:
++            scrollbar.setValue(scrollbar.maximum())
++        QApplication.processEvents()
+diff --git a/src/osdagbridge/desktop/ui/template_page.py b/src/osdagbridge/desktop/ui/template_page.py
+index c7ac1ce04..872bac7bd 100644
+--- a/src/osdagbridge/desktop/ui/template_page.py
++++ b/src/osdagbridge/desktop/ui/template_page.py
+@@ -4,7 +4,7 @@
+     QMenuBar, QSplitter, QSizePolicy, QPushButton, QLineEdit, QComboBox, QFileDialog,
+ )
+ from PySide6.QtSvgWidgets import QSvgWidget
+-from PySide6.QtCore import Qt, QFile, QTextStream, Signal, QTimer
++from PySide6.QtCore import Qt, QFile, QTextStream, Signal, QTimer, QObject, QEvent
+ from PySide6.QtGui import QIcon, QAction, QKeySequence
+ 
+ from osdagbridge.desktop.ui.docks.input_dock import InputDock
+@@ -20,8 +20,84 @@
+ from osdagbridge.core.bridge_types.plate_girder.defaults import BASIC_INPUT_DICT, solve_extend_basic_input_dict
+ from osdagbridge.core.utils.common import *
+ from osdagbridge.core.utils.osi_validator import validate_osi_inputs
++from osdagbridge.core.utils.logger import bridge_logger
+ from osdagbridge.desktop.ui.utils.custom_widgets import ToolBarWidget
+ 
++class LoggerStdoutRedirector:
++    def __init__(self, logger_func, original_stdout=None):
++        self.logger_func = logger_func
++        self.original_stdout = original_stdout
++        self._buffer = []
++
++    def write(self, string):
++        if self.original_stdout:
++            try:
++                self.original_stdout.write(string)
++                self.original_stdout.flush()
++            except Exception:
++                pass
++        if not string:
++            return
++        self._buffer.append(string)
++        if "\n" in string:
++            full_text = "".join(self._buffer)
++            self._buffer = []
++            lines = full_text.split("\n")
++            for line in lines[:-1]:
++                if line.strip():
++                    self.logger_func(line)
++            if lines[-1]:
++                self._buffer.append(lines[-1])
++
++    def flush(self):
++        if self.original_stdout:
++            try:
++                self.original_stdout.flush()
++            except Exception:
++                pass
++        if self._buffer:
++            full_text = "".join(self._buffer)
++            self._buffer = []
++            if full_text.strip():
++                self.logger_func(full_text)
++
++    def reconfigure(self, *args, **kwargs):
++        if self.original_stdout and hasattr(self.original_stdout, 'reconfigure'):
++            try:
++                self.original_stdout.reconfigure(*args, **kwargs)
++            except Exception:
++                pass
++
++    def isatty(self):
++        if self.original_stdout and hasattr(self.original_stdout, 'isatty'):
++            try:
++                return self.original_stdout.isatty()
++            except Exception:
++                pass
++        return False
++
++
++class InputBlockerFilter(QObject):
++    def __init__(self, target_widget):
++        super().__init__()
++        self.target = target_widget
++
++    def eventFilter(self, obj, event):
++        if self.target and isinstance(obj, QWidget) and (obj == self.target or self.target.isAncestorOf(obj)):
++            if event.type() in (
++                QEvent.Type.MouseButtonPress,
++                QEvent.Type.MouseButtonRelease,
++                QEvent.Type.MouseButtonDblClick,
++                QEvent.Type.KeyPress,
++                QEvent.Type.KeyRelease,
++                QEvent.Type.Wheel,
++                QEvent.Type.ContextMenu,
++                QEvent.Type.Close
++            ):
++                event.accept()
++                return True
++        return False
++
+ 
+ class CustomWindow(QWidget):
+     export_finished = Signal(bool, str)
+@@ -503,21 +579,62 @@ def validate_required_inputs(self):
+     
+     def _start_loading(self):
+         """Start loading popup"""
+-        import time
++        # Install global input blocker filter on QApplication instance to shield CustomWindow
++        self._blocker_filter = InputBlockerFilter(self)
++        QApplication.instance().installEventFilter(self._blocker_filter)
++        
+         self.loading = LoadingDialogManager()
+         self.loading.show()
+-        self.setEnabled(False)
+-        time.sleep(1)
++        QApplication.processEvents()
++        
++        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
++        if hasattr(self, 'input_dock') and self.input_dock is not None:
++            self.input_dock.setEnabled(False)
++        
++        def _loading_cb(msg: str, level: str) -> None:
++            # stdout_print goes to the log dock only; keep the loading popup clean
++            if level == "stdout_print":
++                return
++            self.loading.send_message(msg, level)
++            if self.loading.is_cancelled():
++                bridge_logger.cancel()
++                
++        self._loading_cb = _loading_cb
++        self._cancel_poller = self.loading.is_cancelled
++        bridge_logger.add_callback(self._loading_cb)
++        bridge_logger.add_cancel_poller(self._cancel_poller)
++      
+     
+     def _finish_loading(self):
+         """Close the loading dialog box"""
+-        import time
+-        time.sleep(1)
+-        if hasattr(self, 'loading') and self.loading is not None:
+-            self.loading.hide()
+-        self.setEnabled(True)
++        # Uninstall input blocker filter
++        if hasattr(self, '_blocker_filter') and self._blocker_filter is not None:
++            try:
++                QApplication.instance().removeEventFilter(self._blocker_filter)
++            except Exception:
++                pass
++            self._blocker_filter = None
+             
+-    def common_design_func(self, trigger: str, target_tab:str = None):
++        try:
++            if hasattr(self, 'loading') and self.loading is not None:
++                if hasattr(self, '_cancel_poller') and self._cancel_poller is not None:
++                    bridge_logger.remove_cancel_poller(self._cancel_poller)
++                    self._cancel_poller = None
++                self.loading.hide()
++            if hasattr(self, '_loading_cb') and self._loading_cb is not None:
++                bridge_logger.remove_callback(self._loading_cb)
++                self._loading_cb = None
++            if hasattr(self, 'logs_dock') and self.logs_dock is not None:
++                try:
++                    self.logs_dock.log_window_title.setText("Log Window")
++                except Exception:
++                    pass
++        finally:
++            QApplication.restoreOverrideCursor()
++            if hasattr(self, 'input_dock') and self.input_dock is not None:
++                self.input_dock.setEnabled(True)
++            
++    def common_design_func(self, trigger: str, target_tab: str = None):
+         """
+         Trigger belongs to one of ["Design", "Save", "Additional Inputs"]
+         """
+@@ -529,7 +646,6 @@ def common_design_func(self, trigger: str, target_tab:str = None):
+         self.input_dock._prime_material_inputs()
+         print("\n@@input_dictionary_before (common_design_func):\n")
+         pprint(self.input_dict)
+-
+         # Check required fields
+         required_widget_validated = self.validate_required_inputs()
+         if not required_widget_validated:
+@@ -549,16 +665,25 @@ def common_design_func(self, trigger: str, target_tab:str = None):
+ 
+             # Start-Loading-popup---------------------------------------------
+             self._start_loading()
++            _cancelled = False
+ 
++            import sys
++            original_stdout = sys.stdout
++            sys.stdout = LoggerStdoutRedirector(
++                lambda msg: bridge_logger._emit(f"[{bridge_logger._ts()}]   {msg}", "stdout_print"),
++                original_stdout
++            )
++            
+             try:
+-                # Collect all the values from input Dock and pass to backend
+                 self.backend.set_input(self.input_dict)
+-                self.backend.design()
++                try:
++                    self.backend.design()
++                finally:
++                    sys.stdout = original_stdout
+                 self.output_dock.refresh_loadcase_dropdowns()
+                 self.output_dock.refresh_member_dropdown()
+                 self.output_dock.connect_design_dropdowns()
+                 self.output_dock._on_design_selection_changed()
+-                
+                 # Lock the input dock after design is triggered
+                 if self.input_dock and not self.input_dock.is_locked:
+                     self.input_dock.toggle_lock()
+@@ -573,30 +698,20 @@ def common_design_func(self, trigger: str, target_tab:str = None):
+ 
+                 # Render 3D cad using the parameters from Backend
+                 self.cad_3d_widget.render_3d_cad(self.backend.get_3d_cad_parameters())
+-
+-                # Close-loading-popup-----------------------------------------
+-                self._finish_loading()
+-
+-                # Focus 3D-Cad widget
+-                self.cad_3d_view_toggle(force_show=True)
+-
++            except RuntimeError as exc:
++                if "cancelled" in str(exc).lower():
++                    _cancelled = True
++                    bridge_logger.warning("Analysis was stopped by the user.")
++                else:
++                    bridge_logger.error(f"Analysis failed: {exc}")
+             except Exception:
+                 err_trace = traceback.format_exc()
+-                print(f"[Design Error]\n{err_trace}")
+-
+-                # Close loading before showing the dialog, otherwise it stays
+-                # on top and blocks the message box.
++                bridge_logger.error(f"[Design Error]\n{err_trace}")
+                 self._finish_loading()
+-
+-                # Graceful recovery — unlock inputs so the user can fix and retry
+                 if self.input_dock and self.input_dock.is_locked:
+                     self.input_dock.toggle_lock()
+-
+-                # Show the last two non-empty lines of the traceback as the
+-                # short summary (the actual exception line + the error message).
+                 lines = [l for l in err_trace.splitlines() if l.strip()]
+                 short_summary = "\n".join(lines[-2:]) if len(lines) >= 2 else err_trace
+-
+                 CustomMessageBox(
+                     title="Design Error",
+                     text=(
+@@ -606,6 +721,12 @@ def common_design_func(self, trigger: str, target_tab:str = None):
+                     informativeText=f"Full traceback:\n{err_trace}",
+                     dialogType=MessageBoxType.Critical,
+                 ).exec()
++            finally:
++                self._finish_loading()
++
++            if not _cancelled:
++                # Focus 3D-Cad widget
++                self.cad_3d_view_toggle(force_show=True)
+ 
+         if trigger == "Save":
+             self.saveOSI_inputs()
+@@ -942,18 +1063,6 @@ def _set_central_view(self, view: str):
+         
+         # Update tool bar visibility based on view rules
+         self._update_tool_bar_visibility()
+-        
+-    def _position_log_dock(self):
+-        """Position log dock at bottom of central widget as overlay (max 1/5 height)"""
+-        if hasattr(self, 'logs_dock') and hasattr(self, 'cad_comp_widget'):
+-            cad_geom = self.cad_comp_widget.geometry()
+-            log_height = min(cad_geom.height() // 5, 200)  # 1/5 of window height, max 200px
+-            self.logs_dock.setGeometry(
+-                cad_geom.x(),
+-                cad_geom.y() + cad_geom.height() - log_height,
+-                cad_geom.width(),
+-                log_height
+-            )
+ 
+     def update_docking_icons(self, input_is_active=None, log_is_active=None, output_is_active=None):

@@ -1,6 +1,104 @@
 \chapter{Screening Task}
+
 \section{Problem Statement}
-State the problem defined during the screening task.  
+The screening task evaluated the capability to work with the existing Osdag Bridge desktop application codebase. The objective was to extend the software by implementing interactive engineering design checks within the user interface and developing dynamic 2D and 3D visualization tools for custom bridge loading.
+
+As defined in the official screening guidelines, the assignment required implementing the following core features:
+\begin{enumerate}
+    \item \textbf{Design Check Calculations in UI}: Populating the empty Steel Design check tab within the Output Dock with relevant capacity equations, computed results, demand-capacity ratios (DCR), and visual status indicators following IS 800:2007 and IRC specifications.
+    \item \textbf{Custom Load Visualization in 2D CAD Style}: Creating a dynamic 2D CAD canvas under \codeword{Additional Inputs -> Loading -> Custom Load} to render point, line, and area loads dynamically across cross-section and elevation views based on user input.
+    \item \textbf{3D OpenGL Visualization}: Developing a 3D visual scene rendering concrete deck slabs, longitudinal girders, and 3D load vectors with fallback handling for hardware compatibility.
+\end{enumerate}
+
+All UI implementations were required to adhere to existing layout conventions, maintain consistent typography and spacing, avoid hardcoded values, and separate UI components from underlying calculation logic.
 
 \section{Tasks Done}
-List and describe the tasks performed as part of the screening task.
+
+\subsection{Design Check Tab Implementation}
+The Steel Design dialog box inside the Output Dock was updated to present 8 structural design checks based on IS 800:2007 and IRC specifications. 
+
+To maintain clean modular separation, all mathematical calculation routines were placed into a dedicated utility module (\codeword{design_checks.py}). The checks implemented include:
+\begin{itemize}
+    \item \textbf{Strength Limit State (Flexure)}: Verifies factored bending moment $M_d$ against flexural resistance $M_r$:
+    \begin{equation}
+        M_d \le M_r, \quad M_r = \frac{\beta_b \cdot Z_p \cdot f_y}{\gamma_m}, \quad \text{DCR} = \frac{M_d}{M_r}
+    \end{equation}
+    \item \textbf{Strength Limit State (Shear)}: Verifies shear demand $V_d$ against shear capacity $V_r$:
+    \begin{equation}
+        V_d \le V_r, \quad V_r = \frac{A_v \cdot f_y}{\sqrt{3} \cdot \gamma_m}, \quad \text{DCR} = \frac{V_d}{V_r}
+    \end{equation}
+    \item \textbf{Interaction Check (Bending + Shear)}:
+    \begin{equation}
+        \frac{M_d}{M_r} + \frac{V_d}{V_r} \le 1.0, \quad \text{DCR} = \frac{M_d}{M_r} + \frac{V_d}{V_r}
+    \end{equation}
+    \item \textbf{Lateral Torsional Buckling (LTB)}: Verifies moment demand against elastic critical moment $M_{cr}$:
+    \begin{equation}
+        M_d \le M_{cr}, \quad M_{cr} \approx \frac{\pi^2 E I_y}{(L_{LTB})^2}, \quad \text{DCR} = \frac{M_d}{M_{cr}}
+    \end{equation}
+    \item \textbf{Resistance to Longitudinal and Transverse Shear}: Verifies combined shear resistance of concrete and reinforcement ($V_{rd} = V_{rd,c} + V_{rd,s}$).
+    \item \textbf{Fatigue Check}: Evaluates stress range $\Delta \sigma$ against allowable fatigue strength $\Delta \sigma_{allowable}$.
+    \item \textbf{Stress Limitation}: Ensures elastic stress $\sigma = M_d / Z_e$ remains below yield capacity $f_y / \gamma_m$.
+    \item \textbf{Deflection and Crack Control}: Verifies deflection $\delta$ against span limits $\delta \le L / x$.
+\end{itemize}
+
+Each check card within the UI displays rendered HTML equations, typed units, demand-capacity ratio labels, a custom progress bar (\codeword{UtilizationBar}) that turns red when DCR exceeds 1.0, and a visual status badge (\codeword{StatusBadge}) showing PASS/FAIL states. The overall summary bar aggregates total pass and fail counts. Signal connection hygiene was enforced using \codeword{Qt.UniqueConnection} to prevent duplicate payload pushes during dialog reloads.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/Design_check.png}
+    \caption{Steel Design Check Tab with Rendered Equations, DCR Bars, and Status Badges}
+    \label{fig:design_check_tab}
+\end{figure}
+
+\subsection{2D Custom Load CAD Visualization}
+A dynamic 2D CAD canvas was implemented under \codeword{Additional Inputs -> Loading -> Custom Load} using PySide6's \codeword{QGraphicsView} framework (\codeword{custom_load_canvas.py}).
+
+The existing tab container (\codeword{custom_load_tab.py}) was restructured using a resizable \codeword{QSplitter} layout, separating the diagram controls from the documentation panel. It includes toggleable 2D view buttons (\codeword{QButtonGroup}), debounced input fields using a 100ms \codeword{QTimer} to prevent redraw lag while typing, magnitude input validation with dynamic unit labels ($\text{kN}$, $\text{kN/m}$, $\text{kN/m}^2$), a 5-column saved-loads data table (\codeword{QTableWidget}), and a \textbf{Save Diagram} PNG export tool.
+
+The 2D canvas provides two view modes:
+\begin{itemize}
+    \item \textbf{Cross-Section View}: Renders deck thickness, three transverse girders (G1, G2, G3), and section load positions.
+    \item \textbf{Elevation View}: Renders deck profile and end support pylons to visualize load locations along the longitudinal span length.
+\end{itemize}
+
+The canvas dynamically renders three custom load types:
+\begin{enumerate}
+    \item \textbf{Point Load}: Displays a downward load arrow at user-specified coordinate $x$ with dimension lines referencing the left edge.
+    \item \textbf{Line Load}: Displays a uniform series of downward arrows connected by a horizontal distribution line spanning $x_1$ to $x_2$.
+    \item \textbf{Area Load}: Displays a translucent rectangular region with distributed downward arrows covering the specified loaded area span.
+\end{enumerate}
+
+Interactive controls include mouse-wheel zooming, pan navigation, and automatic fit-to-view scaling.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{figures/2d_custom_load.png}
+    \caption{2D CAD Custom Load Visualization Canvas displaying Dynamic Load Geometry}
+    \label{fig:2d_custom_load}
+\end{figure}
+
+\subsubsection{Python Code Implementation}
+The complete Python implementation of the 2D CAD canvas (\codeword{custom_load_canvas.py}) is shown below:
+
+\lstinputlisting[language=Python, caption={2D CAD Custom Load Canvas Implementation (custom\_load\_canvas.py)}, label={lst:custom_load_canvas}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true, stepnumber=1]{codes/custom_load_canvas.py}
+
+\subsubsection{Explanation of the Code}
+\begin{itemize}
+    \item \textbf{Class Setup and Initialization}: The \codeword{CustomLoadCanvas} class inherits from \codeword{QGraphicsView} and initializes a \codeword{QGraphicsScene}. Anti-aliasing hints are enabled for high-precision rendering, and transformation anchors are set to \codeword{AnchorUnderMouse} for smooth zoom handling.
+    \item \textbf{State Management}: Methods \codeword{set_load_data()} and \codeword{set_view()} receive incoming load payloads, physical bridge dimensions (width and span), and active view modes (Cross-Section vs. Elevation), triggering automatic scene re-rendering.
+    \item \textbf{Scene Rendering Pipeline}: The \codeword{draw_scene()} method clears the canvas scene, computes physical-to-pixel scaling factors ($\text{scale\_x} = (\text{width} - 2 \cdot \text{margin}) / \text{bridge\_width}$), draws vertical gridlines with scale rulers, and renders deck and girder/support geometry.
+    \item \textbf{Load Drawing Routines}: Specific helper methods (\codeword{_draw_point_load}, \codeword{_draw_line_load}, \codeword{_draw_area_load}) draw downward arrow vectors, load distribution lines, shaded polygons, and formatted dimension lines with text bubbles indicating load positions and magnitudes.
+    \item \textbf{Interactive Controls}: Methods \codeword{zoom_in()}, \codeword{zoom_out()}, \codeword{reset_view()}, and \codeword{wheelEvent()} handle dynamic viewport scaling and scene bounds adjustment.
+\end{itemize}
+
+\subsection{3D OpenGL Load and Geometry Visualization}
+A 3D OpenGL bridge scene was developed under the Custom Load tab using \codeword{pyqtgraph.opengl} and NumPy float32 array geometry. The 3D scene renders concrete deck slabs, longitudinal girders, and 3D load vectors in real time based on user inputs.
+
+To prevent application crashes on client systems lacking hardware OpenGL support, the 3D canvas incorporates a 3-strike failure tolerance mechanism that degrades gracefully to a fallback message without raising unhandled exceptions.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{figures/3d_view_implementation.png}
+    \caption{3D OpenGL Load Visualization showing Concrete Deck, Girders, and Load Geometry}
+    \label{fig:3d_load_view}
+\end{figure}
