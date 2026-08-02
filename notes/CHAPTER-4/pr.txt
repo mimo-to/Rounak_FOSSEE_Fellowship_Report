@@ -1,0 +1,12 @@
+so this is for the pr and internship task 2 and for chapter 4 this - https://github.com/Aditya-Donde/OsdagBridge/pull/106
+
+
+- Added IRC 6 Wind Load values to the UI.
+- Added IRC 6 Temperature Load values to the UI.
+- Showing only the two required Wind outputs.
+- Added default values for Average Exposed Height and Terrain Type.
+
+
+
+
+find the referneces how they did it and set it liek that ok 
