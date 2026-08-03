@@ -20,8 +20,9 @@ The bug fixes implemented across the seven areas are summarized in Table~\ref{ta
 
 \begin{table}[H]
 \centering
+\renewcommand{\arraystretch}{1.2}
 \small
-\begin{tabular}{|p{0.18\textwidth}|p{0.32\textwidth}|p{0.42\textwidth}|}
+\begin{tabular}{|p{0.20\textwidth}|p{0.32\textwidth}|p{0.42\textwidth}|}
 \hline
 \textbf{Issue / Feature} & \textbf{Affected Files} & \textbf{Fix Description} \\ \hline
 \textbf{Fix 1: CAD Sync} & \codeword{input_dock.py}, \codeword{template_page.py}, \codeword{cad_dual_view.py} & Deferred signal emission using \codeword{QTimer.singleShot(0, ...)} and updated input dictionary before CAD redraws. \\ \hline
@@ -74,7 +75,7 @@ Hardcoded thermal default values were removed from \codeword{defaults.py}. Decla
 \subsection{Python Implementation}
 The Python code implementations for the seven bug fixes are shown below along with concise explanations of each code block.
 
-\begin{lstlisting}[language=Python, caption={Fix 1: Deferred Signal Emission in input\_dock.py}, label={lst:pr1_deferred_signal}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Fix 1: Deferred Signal Emission in input\_dock.py}, label={lst:pr1_deferred_signal}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 def _on_field_edited(self, key, text):
     """Updates input dict and defers signal emission."""
     self._update_input_dict(key, text)
@@ -84,7 +85,7 @@ def _on_field_edited(self, key, text):
 \end{lstlisting}
 \textbf{Explanation}: In \codeword{input_dock.py}, \codeword{_on_field_edited()} defers signal emission using \codeword{QTimer.singleShot(0, ...)}. This pushes signal processing to the next event loop iteration, allowing the solver to extend basic input parameters before CAD redraw triggers.
 
-\begin{lstlisting}[language=Python, caption={Fix 2: Input Bounds Verification in validator.py}, label={lst:pr2_validator_bounds}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Fix 2: Input Bounds Verification in validator.py}, label={lst:pr2_validator_bounds}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 def validate_basic_inputs(self, key, input_dict):
     """Enforces bounds across basic inputs."""
     carriageway = float(input_dict.get(KEY_ROAD_CARRIAGEWAY_WIDTH, 0.0))
@@ -97,7 +98,7 @@ def validate_basic_inputs(self, key, input_dict):
 \end{lstlisting}
 \textbf{Explanation}: In \codeword{validator.py}, \codeword{validate_basic_inputs()} enforces rules ensuring footpath width cannot exceed carriageway width.
 
-\begin{lstlisting}[language=Python, caption={Fix 3: Silent Field Validation Helper in input\_dock.py}, label={lst:pr3_silent_val}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Fix 3: Silent Field Validation Helper in input\_dock.py}, label={lst:pr3_silent_val}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 def _validate_field_silently(self, key):
     """Silently updates dependent inputs without error dialog popups."""
     widget = self._w(key)
@@ -114,7 +115,7 @@ def _validate_field_silently(self, key):
 \end{lstlisting}
 \textbf{Explanation}: In \codeword{input_dock.py}, \codeword{_validate_field_silently()} evaluates validator rules without popping up error dialogs, blocking widget signals while setting corrected values.
 
-\begin{lstlisting}[language=Python, caption={Fix 4: Schema Read-Only Enforcement in common\_ui\_builder.py}, label={lst:pr4_readonly}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Fix 4: Schema Read-Only Enforcement in common\_ui\_builder.py}, label={lst:pr4_readonly}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 # Configure read-only style and focus properties
 if field_def.get("read_only"):
     field.setReadOnly(True)
@@ -125,7 +126,7 @@ if field_def.get("read_only"):
 \end{lstlisting}
 \textbf{Explanation}: In \codeword{common_ui_builder.py}, checks the schema for \codeword{"read_only": True}, disabling editing and applying a gray background (\codeword{#f2f2f2}) to derived fields.
 
-\begin{lstlisting}[language=Python, caption={Fix 5: Custom Railing and Median Width CAD Override in cad\_cross\_section.py}, label={lst:pr5_cad_width}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Fix 5: Custom Railing and Median Width CAD Override in cad\_cross\_section.py}, label={lst:pr5_cad_width}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 # Read custom railing and median widths from input dictionary
 railing_width = float(input_dict.get(KEY_RL_WIDTH, 0.45))
 median_width = float(input_dict.get(KEY_RL_MEDIAN_WIDTH, 0.0))
@@ -136,7 +137,7 @@ right_barrier_x = bridge_width / 2.0 - railing_width
 \end{lstlisting}
 \textbf{Explanation}: In \codeword{cad_cross_section.py}, retrieves user custom railing width (\codeword{KEY_RL_WIDTH}) and median width from the input dictionary to compute barrier offsets.
 
-\begin{lstlisting}[language=Python, caption={Fix 6: Stud Transverse Spacing Unit Correction in validator.py}, label={lst:pr6_stud_fix}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Fix 6: Stud Transverse Spacing Unit Correction in validator.py}, label={lst:pr6_stud_fix}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 def validate_stud_spacing(self, spacing_mm, flange_width_mm):
     """Corrected validation removing redundant 1000x multiplier on flange width."""
     # flange_width_mm is already in mm; compare directly without scale factor
@@ -147,7 +148,7 @@ def validate_stud_spacing(self, spacing_mm, flange_width_mm):
 \end{lstlisting}
 \textbf{Explanation}: In \codeword{validator.py}, fixes a double-conversion bug by comparing stud transverse spacing directly against \codeword{flange_width_mm} without multiplying by $1000$.
 
-\begin{lstlisting}[language=Python, caption={Fix 7: Cross-Tab Material Thermal Refresh Mapping in ui\_fields\_additional\_input.py}, label={lst:pr7_refresh}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Fix 7: Cross-Tab Material Thermal Refresh Mapping in ui\_fields\_additional\_input.py}, label={lst:pr7_refresh}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 # Declarative refresh schema entries for Temperature Load tab
 "refresh": [
     {

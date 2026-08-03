@@ -132,7 +132,7 @@ The implementation updates the core design execution engine across five modules 
 \subsection{Python Code}
 The key Python code implementations across all five touched files are presented below:
 
-\begin{lstlisting}[language=Python, caption={Stage Execution Wrapper and Fast-Fail Validation in plategirderbridge.py}, label={lst:run_stage}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Stage Execution Wrapper and Fast-Fail Validation in plategirderbridge.py}, label={lst:run_stage}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 def _run_stage(self, stage_num, func, *args, **kwargs):
     """Executes a design stage with progress logging and cancel verification."""
     bridge_logger.check_cancel()
@@ -150,7 +150,7 @@ def _validate_inputs(self):
             raise ValueError(f"Mandatory parameter '{field}' is missing or non-positive.")
 \end{lstlisting}
 
-\begin{lstlisting}[language=Python, caption={Centralized Cancel Polling and Progress Protocol in logger.py}, label={lst:logger_cancel}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Centralized Cancel Polling and Progress Protocol in logger.py}, label={lst:logger_cancel}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 STAGE_MAP = {
     "1": ("1", "INPUT VALIDATION"),
     "2": ("2", "BRIDGE LAYOUT SOLVING"),
@@ -188,7 +188,7 @@ def stage_progress(self, stage_idx):
     self._emit(f"__progress__{pct}", "progress")
 \end{lstlisting}
 
-\begin{lstlisting}[language=Python, caption={Inter-Process Log Stream Handler in loading\_popup.py}, label={lst:handle_message}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Inter-Process Log Stream Handler in loading\_popup.py}, label={lst:handle_message}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 def handle_message(self, msg, level):
     """Processes incoming log messages and progress updates for the popup dialog."""
     if level == "progress":
@@ -213,7 +213,7 @@ def handle_message(self, msg, level):
         scrollbar.setValue(scrollbar.maximum())
 \end{lstlisting}
 
-\begin{lstlisting}[language=Python, caption={Stdout Redirection and Main Window Event Blocker in template\_page.py}, label={lst:redirector}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Stdout Redirection and Main Window Event Blocker in template\_page.py}, label={lst:redirector}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 class LoggerStdoutRedirector:
     """Redirects standard output print statements to the BridgeLogger instance."""
     def __init__(self, logger, level="info"):
@@ -235,7 +235,7 @@ class InputBlockerFilter(QObject):
         return super().eventFilter(obj, event)
 \end{lstlisting}
 
-\begin{lstlisting}[language=Python, caption={Log Dock Streaming and Title Bar Percentage Handler in log\_dock.py}, label={lst:log_dock_stream}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Log Dock Streaming and Title Bar Percentage Handler in log\_dock.py}, label={lst:log_dock_stream}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 def append_log(self, text, level="info"):
     """Appends log entries to dock and updates window title progress percentage."""
     if level == "progress":

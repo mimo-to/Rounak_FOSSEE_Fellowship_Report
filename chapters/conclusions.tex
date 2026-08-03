@@ -1,6 +1,85 @@
 \chapter{Conclusions}
+
+The FOSSEE Summer Fellowship 2026 focused on extending, stabilizing, and documenting the Plate-Girder Steel-Concrete Composite Bridge design module within the open-source Osdag structural engineering platform under IS 800:2007 and IRC 6:2017 codal standards.
+
+The technical work was completed across four main development phases:
+\begin{itemize}
+    \item \textbf{Screening Task}: Implemented 8 IS 800:2007 steel design check cards inside the Output Dock, developed an interactive 2D CAD Custom Load canvas using PySide6 graphics view components, and created a 3D OpenGL bridge load scene using \codeword{pyqtgraph.opengl} with hardware fallback handling.
+    \item \textbf{Internship Task 1}: Refactored the plate-girder solver into a 14-stage execution pipeline, implemented the \codeword{BridgeLogger} singleton with queue communication, created an interactive progress popup dialog (\codeword{AnalysisProgressDialog}), and built a thread-safe user cancellation framework.
+    \item \textbf{Internship Task 2}: Developed an event-driven live load computation engine for IRC 6:2017 wind velocity ($V_z$), wind pressure ($P_z$), and effective bridge temperature ranges ($T_{min}, T_{max}, \Delta T_{rise}, \Delta T_{fall}$) featuring em-dash placeholder guards (\codeword{"---"}) and read-only schema bindings.
+    \item \textbf{Internship Task 3}: Resolved seven system bug fixes, incorporating deferred signal emission using \codeword{QTimer.singleShot(0, ...)} to eliminate CAD rendering race conditions, practical range validator bounds, silent field auto-correction for carriageway width, schema read-only enforcement, custom railing and median CAD width overrides, stud unit corrections, and cross-tab material thermal property refresh.
+\end{itemize}
+
 \section{Tasks Accomplished}
-Summarize all the tasks completed.
+A summary of the tasks completed across all phases of the fellowship is presented in Table~\ref{tab:tasks_accomplished}.
+
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{|p{0.20\textwidth}|p{0.45\textwidth}|p{0.27\textwidth}|}
+\hline
+\textbf{Task / Phase} & \textbf{Core Deliverables} & \textbf{Outcome} \\ \hline
+\textbf{Screening Task} & 
+  - Implemented 8 IS 800:2007 steel design check cards in Output Dock. \newline
+  - Developed 2D CAD Custom Load canvas using PySide6. \newline
+  - Developed 3D OpenGL bridge load visualization scene. & 
+  Added design check UI feedback, 2D custom load rendering, and 3D scene display with hardware fallback. \\ \hline
+\textbf{Internship Task 1} & 
+  - Refactored solver into 14-stage execution pipeline. \newline
+  - Built headless \codeword{BridgeLogger} singleton and IPC queue. \newline
+  - Created \codeword{AnalysisProgressDialog} loading popup. \newline
+  - Built user cancellation framework. & 
+  Enabled real-time solver logging, progress tracking, and non-blocking analysis cancellation. \\ \hline
+\textbf{Internship Task 2} & 
+  - Developed event-driven live IRC 6:2017 wind and temp load engine. \newline
+  - Added schema \codeword{"on_change_compute"} bindings. \newline
+  - Implemented em-dash placeholder guards (\codeword{"---"}). & 
+  Calculates wind speed, pressure, and temperature ranges in real time inside input tabs. \\ \hline
+\textbf{Internship Task 3} & 
+  - Deferred signal emission (\codeword{QTimer.singleShot}) for CAD sync. \newline
+  - Added practical range validator bounds. \newline
+  - Added silent field auto-correction for carriageway width. \newline
+  - Locked temperature fields using \codeword{"read_only": True}. \newline
+  - Updated CAD geometry for custom railing and median widths. \newline
+  - Fixed shear stud transverse spacing unit bug. \newline
+  - Added cross-tab material thermal property refresh. & 
+  Resolved system bugs, eliminated CAD race conditions, corrected stud validation, and aligned CAD viewports. \\ \hline
+\end{tabular}
+\caption{Summary of Accomplished Fellowship Tasks}
+\label{tab:tasks_accomplished}
+\end{table}
 
 \section{Skills Developed}
-Highlight the technical and professional skills gained during the fellowship.
+The fellowship provided practical experience in structural engineering calculations, desktop application architecture, and open-source software development. Table~\ref{tab:skills_developed} summarizes the technical and professional skills gained.
+
+\begin{table}[H]
+\centering
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{|p{0.32\textwidth}|p{0.62\textwidth}|}
+\hline
+\textbf{Skill Domain} & \textbf{Gained Competencies} \\ \hline
+\textbf{Structural Design \& Codes} & 
+  - Applying IS 800:2007 limit state design requirements. \newline
+  - Implementing IRC 6:2017 wind velocity, wind pressure, and temperature range calculations. \newline
+  - Evaluating demand-capacity ratios for flexure, shear, and composite sections. \\ \hline
+\textbf{Desktop Application UI} & 
+  - Developing desktop interfaces using PySide6 and PyQt. \newline
+  - Managing signal-slot connections, input debouncing, and custom event filters. \newline
+  - Separating calculation solvers from GUI components. \\ \hline
+\textbf{Asynchronous Programming} & 
+  - Implementing multiprocessing IPC queues (\codeword{multiprocessing.Queue}). \newline
+  - Deferring Qt signal emissions using \codeword{QTimer.singleShot(0, ...)} to fix race conditions. \newline
+  - Handling process cancellation flags (\codeword{multiprocessing.Event}). \\ \hline
+\textbf{2D/3D CAD Rendering} & 
+  - Rendering 2D CAD diagrams using \codeword{QGraphicsView} and \codeword{QGraphicsScene}. \newline
+  - Rendering 3D spatial scenes using \codeword{pyqtgraph.opengl} with hardware fallback handling. \\ \hline
+\textbf{Software Testing \& Version Control} & 
+  - Using Git version control for code modifications. \newline
+  - Performing bug fixes, unit testing, and regression testing. \newline
+  - Updating technical documentation in the developer manual. \\ \hline
+\end{tabular}
+\caption{Summary of Technical and Professional Skills Developed}
+\label{tab:skills_developed}
+\end{table}

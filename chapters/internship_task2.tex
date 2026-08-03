@@ -19,9 +19,9 @@ The schema definition file (\codeword{ui_fields_additional_input.py}) was update
 
 Key schema modifications include:
 \begin{itemize}
-    \item \textbf{Default Value Initialization}: Added explicit default values (\codeword{"10"} for average exposed height and \codeword{"Plain Terrain"} for terrain type) to prevent uninitialized solver states.
-    \item \textbf{Wind Load Schema Bindings}: Bound \codeword{"on_change_compute": "_compute_wind_values"} to \codeword{KEY_WL_BASIC_WIND_SPEED}, \codeword{KEY_SL_AVG_EXPOSED_HEIGHT}, and \codeword{KEY_SL_TERRAIN_TYPE}.
-    \item \textbf{Temperature Load Schema Bindings}: Bound \codeword{"on_change_compute": "_compute_temperature_values"} to \codeword{KEY_TL_HIGHEST_MAX_TEMP} and \codeword{KEY_TL_LOWEST_MIN_TEMP}.
+    \item \textbf{Default Value Initialization}: Set default values (\codeword{"10"} for average exposed height and \codeword{"Plain Terrain"} for terrain type) to prevent uninitialized solver states.
+    \item \textbf{Wind Load Schema Bindings}: Configured \codeword{"on_change_compute"} to invoke \codeword{_compute_wind_values()} for basic wind speed, exposed height, and terrain type fields.
+    \item \textbf{Temperature Load Schema Bindings}: Configured \codeword{"on_change_compute"} to invoke \codeword{_compute_temperature_values()} for highest maximum and lowest minimum air temperature fields.
 \end{itemize}
 
 When the generic builder (\codeword{common_ui_builder.py}) constructs the user interface, it connects the \codeword{textChanged} signal for textboxes and \codeword{currentTextChanged} for combo boxes to an internal handler (\codeword{_trigger_compute}). This handler executes the registered compute function whenever a parameter changes.
@@ -37,7 +37,7 @@ The computational workflow operates as follows:
     \begin{equation}
         V_z = V_{z,33} \cdot \left(\frac{V_b}{33}\right), \quad P_z = 0.6 \cdot (V_z)^2 = P_{z,33} \cdot \left(\frac{V_b}{33}\right)^2
     \end{equation}
-    \item \textbf{UI Payload Generation}: Formats output values to 2 decimal places and updates the read-only fields \codeword{KEY_W_SL_HOURLY_MEAN_WIND} ($V_z$ in m/s) and \codeword{KEY_W_SL_HOURLY_WIND_PRESSURE} ($P_z$ in N/m$^2$).
+    \item \textbf{UI Payload Generation}: Formats output values to 2 decimal places and updates the read-only wind speed field ($V_z$ in m/s) and wind pressure field ($P_z$ in N/m$^2$).
 \end{enumerate}
 
 \subsection{Live Temperature Load Computation Engine (IRC 6:2017 Cl. 215.2)}
@@ -46,7 +46,7 @@ The method \codeword{_compute_temperature_values()} was developed to evaluate ef
 Key algorithmic steps include:
 \begin{enumerate}
     \item \textbf{Em-Dash Placeholder Guard}: Location-based temperature fields often display an em-dash (\codeword{"---"}) when unselected. A guard check intercepts \codeword{"---"} and empty strings, preventing \codeword{float()} conversion errors.
-    \item \textbf{Effective Temperature Range}: Passes maximum shade temperature $T_{max,shade}$ and minimum shade temperature $T_{min,shade}$ to \codeword{IRC6_1.cl_215_2_effective_bridge_temperature()}. For metallic bridges in non-snowbound areas, the effective thermal limits are computed as:
+    \item \textbf{Effective Temperature Range}: Passes maximum shade temperature $T_{max,shade}$ and minimum shade temperature $T_{min,shade}$ to the IRC 6 solver. For metallic bridges in non-snowbound areas, the effective thermal limits are computed as:
     \begin{equation}
         T_{max} = T_{max,shade} + 15^\circ\text{C}, \quad T_{min} = T_{min,shade} - 10^\circ\text{C}
     \end{equation}
@@ -54,7 +54,7 @@ Key algorithmic steps include:
     \begin{equation}
         T_{mean} = \frac{T_{max} + T_{min}}{2}, \quad \Delta T_{rise} = T_{max} - T_{mean}, \quad \Delta T_{fall} = T_{mean} - T_{min}
     \end{equation}
-    \item \textbf{Real-Time UI Output}: Populates the read-only output fields \codeword{KEY_TD_BRIDGE_TEMP_MIN}, \codeword{KEY_TD_BRIDGE_TEMP_MAX}, \codeword{KEY_TD_TEMP_RISE}, and \codeword{KEY_TD_TEMP_FALL} in real time.
+    \item \textbf{Real-Time UI Output}: Populates the four read-only temperature output fields ($T_{min}$, $T_{max}$, $\Delta T_{rise}$, $\Delta T_{fall}$) in real time.
 \end{enumerate}
 
 \subsection{Algorithmic Flow of Event-Driven Computation}
@@ -102,15 +102,15 @@ The control flow from user input to live UI output updates and design-time batch
 \subsection{Description of the Script}
 The implementation spans three main modules in the Osdag Bridge codebase:
 \begin{itemize}
-    \item \codeword{ui_fields_additional_input.py}: Contains the Additional Inputs tab schemas with \codeword{"on_change_compute"} method bindings and default values.
-    \item \codeword{additional_inputs.py}: Implements the \codeword{_compute_wind_values()} and \codeword{_compute_temperature_values()} calculation handlers in the \codeword{AdditionalInputsWidget} class.
-    \item \codeword{common_ui_builder.py}: Implements the signal-slot wire mechanics (\codeword{_trigger_compute}) connecting UI edits to compute handlers.
+    \item \codeword{ui_fields_additional_input.py}: Defines Additional Inputs tab schemas with \codeword{"on_change_compute"} method bindings.
+    \item \codeword{additional_inputs.py}: Implements calculation handlers for live wind and temperature load updates.
+    \item \codeword{common_ui_builder.py}: Implements signal-slot wiring to execute compute handlers when inputs change.
 \end{itemize}
 
 \subsection{Python Code}
 The key Python code implementations are presented below:
 
-\begin{lstlisting}[language=Python, caption={Schema Binding for Wind and Temperature Loads in ui\_fields\_additional\_input.py}, label={lst:schema_bindings}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Schema Binding for Wind and Temperature Loads in ui\_fields\_additional\_input.py}, label={lst:schema_bindings}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 # Wind Load Schema Binding
 {
     "type": TYPE_TEXTBOX,
@@ -138,7 +138,7 @@ The key Python code implementations are presented below:
 }
 \end{lstlisting}
 
-\begin{lstlisting}[language=Python, caption={Live Wind Load Computation Method in additional\_inputs.py}, label={lst:compute_wind}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Live Wind Load Computation Method in additional\_inputs.py}, label={lst:compute_wind}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 def _compute_wind_values(self, working_diff_dict):
     """Computes hourly mean wind speed Vz and pressure Pz per IRC 6:2017."""
     from osdagbridge.core.utils.codes.irc6_2017 import IRC6_2017
@@ -169,7 +169,7 @@ def _compute_wind_values(self, working_diff_dict):
     }
 \end{lstlisting}
 
-\begin{lstlisting}[language=Python, caption={Live Temperature Load Computation with Em-Dash Guard in additional\_inputs.py}, label={lst:compute_temp}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+\begin{lstlisting}[language=Python, caption={Live Temperature Load Computation with Em-Dash Guard in additional\_inputs.py}, label={lst:compute_temp}, basicstyle=\ttfamily\small, frame=single, numbers=left, breaklines=true]
 def _compute_temperature_values(self, working_diff_dict):
     """Computes effective bridge temperature range and rise/fall per IRC 6:2017."""
     from osdagbridge.core.utils.codes.irc6_2017 import IRC6_2017
@@ -204,16 +204,16 @@ def _compute_temperature_values(self, working_diff_dict):
 
 \subsection{Explanation of the Code}
 \begin{itemize}
-    \item \textbf{Listing 4.1 (Schema Bindings)}: Shows how input field dictionaries in \codeword{ui_fields_additional_input.py} are annotated with \codeword{"on_change_compute"}. The \codeword{"function"} key specifies the handler method to execute when the associated widget fires a change signal.
-    \item \textbf{Listing 4.2 (\codeword{_compute_wind_values})}: Demonstrates live wind load computation. It extracts inputs, applies type casting, maps the UI terrain string to internal code tokens, calls \codeword{IRC6_2017.table_12()}, and returns a dictionary of formatted strings for $V_z$ and $P_z$. Lazy importing of \codeword{IRC6_2017} ensures the code module is loaded only when needed.
-    \item \textbf{Listing 4.3 (\codeword{_compute_temperature_values})}: Demonstrates temperature calculation. It includes an explicit guard check against em-dash placeholders (\codeword{"---"}), preventing conversion crashes when location data is uninitialized. It calls \codeword{cl_215_2_effective_bridge_temperature()}, derives mean temperature, rise, and fall, and returns formatted strings for the four output fields.
+    \item \textbf{Listing 4.1 (Schema Bindings)}: Shows how field dictionaries in the schema file are annotated with \codeword{"on_change_compute"}. The \codeword{"function"} key specifies the handler method to execute when an input widget changes.
+    \item \textbf{Listing 4.2 (Wind Load Handler)}: Demonstrates live wind load computation. It extracts inputs, applies type casting, maps the UI terrain string to internal code tokens, calls \codeword{IRC6_2017.table_12()}, and returns a dictionary of formatted strings for $V_z$ and $P_z$. Lazy importing of \codeword{IRC6_2017} ensures the code module is loaded only when needed.
+    \item \textbf{Listing 4.3 (Temperature Load Handler)}: Demonstrates temperature calculation. It includes an explicit guard check against em-dash placeholders (\codeword{"---"}), preventing conversion crashes when location data is uninitialized. It executes the thermal solver method, derives mean temperature, rise, and fall, and returns formatted strings for the four output fields.
 \end{itemize}
 
 \section{Task 2: Documentation}
 The documentation contributed for this task details the event-driven load computation engine within the Osdag Developer Manual and user interface guidelines.
 
 \begin{itemize}
-    \item \textbf{Module Structure and Integration}: Documents the integration between UI field schemas (\codeword{ui_fields_additional_input.py}), compute handlers (\codeword{additional_inputs.py}), and the core UI builder (\codeword{common_ui_builder.py}).
+    \item \textbf{Module Structure and Integration}: Documents integration between UI field schemas, compute handlers in \codeword{additional_inputs.py}, and \codeword{common_ui_builder.py}.
     \item \textbf{Ensuring Transparency}: By displaying intermediate wind metrics ($V_z, P_z$) and thermal ranges ($T_{min}, T_{max}, \Delta T_{rise}, \Delta T_{fall}$) directly inside input dialogs in real time, users gain complete visibility into how environmental inputs influence structural loading.
     \item \textbf{Code Verification and Robustness}: The documentation outlines input validation standards, including em-dash placeholder guards (\codeword{"---"}), type-casting exception handling, and lazy module imports to ensure stable execution under all UI states.
     \item \textbf{Internal Documentation}: All computation routines are documented with inline comments and standard docstrings, establishing clear reference guidelines for adding event-driven compute handlers to other Osdag modules.

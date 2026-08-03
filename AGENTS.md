@@ -20,7 +20,7 @@
 | **Chapter 4** | Completed | Wrote complete `chapters/internship_task2.tex` for Internship Task 2 (Live Event-Driven Load Computation Engine for Wind and Temperature Loads): IRC 6:2017 wind/temp load calculations, schema bindings, em-dash placeholder guards, `\begin{forest}` event flowchart, code listings with line-by-line explanations, and Section 4.4 documentation without AI fluff or PR numbers. Fixed LaTeX build errors (escaped forest underscores, enclosed comma labels, replaced non-ASCII degree symbols). | `chapters/internship_task2.tex`, `AGENTS.md` |
 | **Chapter 5** | Completed | Wrote complete `chapters/internship_task3.tex` for Internship Task 3 (System Bug Fixes and UI Enhancements): Simple title and direct human prose covering 7 PR bug fixes (Table 5.1 summary, PR 1 to 7 narratives, `\begin{forest}` flowchart, 7 focused code listings with explanations, and Section 5.4 documentation without fluff or PR numbers). | `chapters/internship_task3.tex`, `AGENTS.md` |
 | **Abstract** | Pending | Reserved for Abstract (awaiting user instructions). | `frontmatter/abstract.tex`, `AGENTS.md` |
-| **Chapter 6** | Pending | Reserved for Conclusions & Skills Developed (awaiting user instructions). | `chapters/conclusions.tex`, `AGENTS.md` |
+| **Chapter 6** | Completed | Wrote complete `chapters/conclusions.tex` formatted with Nishi Kant Mandal structured tables (`Table 6.1: Summary of Accomplished Fellowship Tasks` and `Table 6.2: Summary of Technical and Professional Skills Developed`) without AI fluff. | `chapters/conclusions.tex`, `AGENTS.md` |
 | **Appendix** | Completed | Verified `chapters/appendix.tex` with `work_report.pdf` inclusion. | `chapters/appendix.tex`, `AGENTS.md` |
 
 ---
