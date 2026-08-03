@@ -1,0 +1,70 @@
+diff --git a/src/osdagbridge/desktop/ui/dialogs/additional_inputs.py b/src/osdagbridge/desktop/ui/dialogs/additional_inputs.py
+index 482e949b3..4d56e3a27 100644
+--- a/src/osdagbridge/desktop/ui/dialogs/additional_inputs.py
++++ b/src/osdagbridge/desktop/ui/dialogs/additional_inputs.py
+@@ -145,16 +145,17 @@ def _set_text(key, fmt):
+                 widget.setText(text)
+                 widget.blockSignals(False)
+ 
+-        _set_text(KEY_TS_DECK_THICKNESS,     "{:.0f}")
+-        _set_text(KEY_TS_FOOTPATH_WIDTH,     "{:.2f}")
+-        _set_text(KEY_TS_FOOTPATH_THICKNESS, "{:.0f}")
+-
+-        # Primary fields — initial values come from defaults.solve_extend_basic_input_dict
++        # Populate structural values first to ensure they are present before any signals activate
+         _set_text(KEY_TS_GIRDER_SPACING, "{:.2f}")
+         _set_text(KEY_TS_NO_OF_GIRDERS,  "{:.0f}")
+         _set_text(KEY_TS_DECK_OVERHANG,  "{:.2f}")
+         _set_text(KEY_TS_OVERALL_WIDTH,  "{:.2f}")
+ 
++        # Populate secondary deck values
++        _set_text(KEY_TS_DECK_THICKNESS,     "{:.0f}")
++        _set_text(KEY_TS_FOOTPATH_WIDTH,     "{:.2f}")
++        _set_text(KEY_TS_FOOTPATH_THICKNESS, "{:.0f}")
++
+         # Sync downstream girder count after primary fields are populated
+         try:
+             n_text = ts.no_of_girders.text() if hasattr(ts, "no_of_girders") else ""
+diff --git a/src/osdagbridge/desktop/ui/docks/input_dock.py b/src/osdagbridge/desktop/ui/docks/input_dock.py
+index fc0229d29..98367e07a 100644
+--- a/src/osdagbridge/desktop/ui/docks/input_dock.py
++++ b/src/osdagbridge/desktop/ui/docks/input_dock.py
+@@ -805,7 +805,9 @@ def _on_field_edited(self, key: str, widget: QLineEdit | str):
+         # QComboBox passes str directly via currentTextChanged
+         if isinstance(widget, str):
+             self._update_input_dict(key, widget)
+-            self.input_value_changed.emit()
++            # Defer CAD refresh so all other currentTextChanged handlers
++            # (e.g., median/footpath re-solve callbacks) finish first.
++            QTimer.singleShot(0, self.input_value_changed.emit)
+             return
+ 
+         current_text = widget.text().strip()
+diff --git a/src/osdagbridge/desktop/ui/template_page.py b/src/osdagbridge/desktop/ui/template_page.py
+index f61d832e9..c7aa31c58 100644
+--- a/src/osdagbridge/desktop/ui/template_page.py
++++ b/src/osdagbridge/desktop/ui/template_page.py
+@@ -591,6 +591,16 @@ def update_cad_from_inputs(self):
+         if not self.input_dock:
+             return
+ 
++        # Keep CAD numeric labels in sync with homepage edits by re-solving
++        # derived layout values (girders/spacing/overhang/overall width) on-demand.
++        if self.input_dock.is_require_field_changed:
++            try:
++                solve_extend_basic_input_dict(self.input_dict)
++                self.input_dock.is_require_field_changed = False
++            except Exception:
++                # If solver fails mid-edit, keep raw values for best-effort redraw.
++                pass
++
+         # Apply state to CAD UI & Update Cad-State
+         self.cad_comp_widget.update_from_osdag_inputs(self.input_dict)
+ 
+@@ -1593,4 +1603,4 @@ def __init__(text: str, parent=None):
+         label.setAlignment(Qt.AlignCenter)
+         label.setStyleSheet("font-size: 18px; color: #90AF13; font-weight: bold;")
+         layout.addWidget(label)
+-        self.setStyleSheet("background-color: #F8FAF0; border: 1px solid #90AF13;")
+\ No newline at end of file
++        self.setStyleSheet("background-color: #F8FAF0; border: 1px solid #90AF13;")

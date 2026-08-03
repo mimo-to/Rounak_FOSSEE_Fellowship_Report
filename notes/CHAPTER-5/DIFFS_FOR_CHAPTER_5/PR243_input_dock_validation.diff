@@ -1,0 +1,46 @@
+diff --git a/src/osdagbridge/desktop/ui/docks/input_dock.py b/src/osdagbridge/desktop/ui/docks/input_dock.py
+index 127a21300..df8c69547 100644
+--- a/src/osdagbridge/desktop/ui/docks/input_dock.py
++++ b/src/osdagbridge/desktop/ui/docks/input_dock.py
+@@ -414,7 +414,9 @@ def _make_textbox(self, key, validator, meta) -> QLineEdit:
+         if validator == "Int Validator":
+             widget.setValidator(QRegularExpressionValidator(QRegularExpression(r"^(0|[1-9]\d*)(\.\d+)?$")))
+         elif validator == "Double Validator":
+-            widget.setValidator(QDoubleValidator())
++            double_val = QDoubleValidator()
++            double_val.setNotation(QDoubleValidator.StandardNotation)
++            widget.setValidator(double_val)
+ 
+         # Placeholder
+         if meta.get("placeholder"):
+@@ -631,6 +633,9 @@ def _on_include_median_changed(self, value=None):
+         # enabled state — flag so solve_extend_basic_input_dict runs on next open.
+         self.is_require_field_changed = True
+ 
++    def _validate_carriageway_width_silent(self, value=None):
++        self._validate_field_silently(KEY_CARRIAGEWAY_WIDTH)
++
+     def _on_design_mode_changed(self, mode_text: str = ""):
+         self._current_design_mode = str(mode_text or "Optimized").strip()
+         if self._current_design_mode.lower() == "custom":
+@@ -652,6 +657,20 @@ def _get_effective_carriageway_width(self) -> float:
+         width = max(min_w, min(self._float(KEY_CARRIAGEWAY_WIDTH, min_w), max_w))
+         return width * 2.0 if self._is_median_included() else width
+ 
++    def _validate_field_silently(self, key):
++        # Validates and corrects a field after a dependency change — no popup.
++        widget = self._w(key)
++        if not widget:
++            return
++        self._update_input_dict(key, widget.text().strip())
++        result = self.validator.validate_basic_inputs(key, self.parent.input_dict)
++        if result is not None:
++            corrected, _ = result
++            widget.blockSignals(True)
++            widget.setText(str(corrected))
++            widget.blockSignals(False)
++            self._update_input_dict(key, str(corrected))
++
+     # ══════════════════════════════════════════════════════════════════════════
+     # Material helpers
+     # ══════════════════════════════════════════════════════════════════════════

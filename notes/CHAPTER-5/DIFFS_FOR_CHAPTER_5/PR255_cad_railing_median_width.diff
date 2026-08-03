@@ -1,0 +1,82 @@
+diff --git a/src/osdagbridge/desktop/ui/docks/cad_cross_section.py b/src/osdagbridge/desktop/ui/docks/cad_cross_section.py
+index 2be9147da..8798c1291 100644
+--- a/src/osdagbridge/desktop/ui/docks/cad_cross_section.py
++++ b/src/osdagbridge/desktop/ui/docks/cad_cross_section.py
+@@ -621,6 +621,10 @@ def update_from_bridge_inputs(self, input_dict: dict):
+                     if "width" in geom:
+                         params["railing_width"] = geom["width"]
+ 
++        if KEY_RL_WIDTH in input_dict:
++            if input_dict[KEY_RL_WIDTH] is not None:
++                params["railing_width"] = float(input_dict[KEY_RL_WIDTH]) * 1000
++
+         if KEY_MD_TYPE in input_dict:
+             if input_dict[KEY_MD_TYPE] is not None:
+                 median_type = input_dict[KEY_MD_TYPE]
+@@ -636,7 +640,11 @@ def update_from_bridge_inputs(self, input_dict: dict):
+                         params[KEY_MD_HEIGHT] = geom["barrier_height"]
+                     elif "kerb_height" in geom:
+                         params[KEY_MD_HEIGHT] = geom["kerb_height"]
+-                    
++
++        if KEY_MD_WIDTH in input_dict:
++            if input_dict[KEY_MD_WIDTH] is not None:
++                params[KEY_MD_WIDTH] = float(input_dict[KEY_MD_WIDTH]) * 1000
++
+         # ---- Wearing Coat ----
+         if KEY_WC_THICKNESS in input_dict:
+             if input_dict[KEY_WC_THICKNESS] is not None:
+diff --git a/src/osdagbridge/desktop/ui/docks/cad_dual_view.py b/src/osdagbridge/desktop/ui/docks/cad_dual_view.py
+index f523e8b08..11b5d8f66 100644
+--- a/src/osdagbridge/desktop/ui/docks/cad_dual_view.py
++++ b/src/osdagbridge/desktop/ui/docks/cad_dual_view.py
+@@ -243,6 +243,10 @@ def update_from_osdag_inputs(self, input_dict):
+                     if "width" in geom:
+                         params["railing_width"] = geom["width"]
+ 
++        if KEY_RL_WIDTH in input_dict:
++            if input_dict[KEY_RL_WIDTH] is not None:
++                params["railing_width"] = float(input_dict[KEY_RL_WIDTH]) * 1000
++
+         if KEY_MD_TYPE in input_dict:
+             if input_dict[KEY_MD_TYPE] is not None:
+                 median_type = input_dict[KEY_MD_TYPE]
+@@ -258,7 +262,11 @@ def update_from_osdag_inputs(self, input_dict):
+                         params[KEY_MD_HEIGHT] = geom["barrier_height"]
+                     elif "kerb_height" in geom:
+                         params[KEY_MD_HEIGHT] = geom["kerb_height"]
+-                    
++
++        if KEY_MD_WIDTH in input_dict:
++            if input_dict[KEY_MD_WIDTH] is not None:
++                params[KEY_MD_WIDTH] = float(input_dict[KEY_MD_WIDTH]) * 1000
++
+         # ---- Wearing Coat ----
+         if KEY_WC_THICKNESS in input_dict:
+             if input_dict[KEY_WC_THICKNESS] is not None:
+diff --git a/src/osdagbridge/desktop/ui/docks/cad_top_view.py b/src/osdagbridge/desktop/ui/docks/cad_top_view.py
+index d66c93788..e606a23f3 100644
+--- a/src/osdagbridge/desktop/ui/docks/cad_top_view.py
++++ b/src/osdagbridge/desktop/ui/docks/cad_top_view.py
+@@ -769,7 +769,7 @@ def compute_deck_total_width(self):
+         fp_config = self.params.get('footpath_config', 'both')
+         median_present = self.params.get('median_present', False)
+         median_width = self.params.get(KEY_MD_WIDTH, 1200)
+-        RAILING_WIDTH = 375 # Standard outer width of RCC railing in mm
++        railing_width = self.params.get('railing_width', 375)
+         
+         if fp_config == 'both':
+             num_fp = 2
+@@ -793,11 +793,11 @@ def compute_deck_total_width(self):
+             deck_total = (carriageway * 2 +  # Full carriageway on each side
+                           median_width +
+                           2 * crash_barrier + 
+-                          num_fp * (footpath_width + RAILING_WIDTH))
++                          num_fp * (footpath_width + railing_width))
+         else:
+             deck_total = (carriageway + 
+                           2 * crash_barrier + 
+-                          num_fp * (footpath_width + RAILING_WIDTH))
++                          num_fp * (footpath_width + railing_width))
+         
+         return deck_total, num_fp

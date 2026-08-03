@@ -1,0 +1,175 @@
+\chapter{Internship Task 3 --- System Bug Fixes and UI Enhancements}
+
+\section{Task 3: Problem Statement}
+During testing of the plate-girder bridge module, several bugs and UI issues were identified across calculation routines, input validation, and CAD viewports:
+\begin{itemize}
+    \item \textbf{CAD Viewport Synchronization}: 2D and 3D CAD views showed stale geometry on the first click due to signal timing issues and un-updated solver input dictionaries.
+    \item \textbf{Input Validation Limits}: The input validator lacked bounds for footpath width, wind speed, seismic factors, and support dimensions. In addition, a unit conversion error in stud transverse spacing and scientific notation in textboxes caused invalid rejections.
+    \item \textbf{Carriageway Auto-Correction}: Modifying girder spacing or count required updating the carriageway width, but doing so raised error popups while typing.
+    \item \textbf{Derived Field Editing and Stiffener State}: Derived temperature load fields remained editable, and stiffener outstand values stayed in the input dictionary even when intermediate stiffeners were disabled.
+    \item \textbf{Material Property Sync}: Material thermal expansion coefficients selected in the Material tab did not update in the Temperature Load tab.
+    \item \textbf{CAD Dimension Overrides}: Custom railing and median widths entered by the user were not applied to CAD section drawings.
+\end{itemize}
+
+The objective of this task was to resolve these issues across seven bug fixes, updating the validator, input dock, schema builders, and CAD rendering routines.
+
+\section{Task 3: Tasks Done}
+
+\subsection{Categorization and Overview of Bug Fixes}
+The bug fixes implemented across the seven areas are summarized in Table~\ref{tab:pr_summary}.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{|p{0.18\textwidth}|p{0.32\textwidth}|p{0.42\textwidth}|}
+\hline
+\textbf{Issue / Feature} & \textbf{Affected Files} & \textbf{Fix Description} \\ \hline
+\textbf{Fix 1: CAD Sync} & \codeword{input_dock.py}, \codeword{template_page.py}, \codeword{cad_dual_view.py} & Deferred signal emission using \codeword{QTimer.singleShot(0, ...)} and updated input dictionary before CAD redraws. \\ \hline
+\textbf{Fix 2: Bounds} & \codeword{validator.py} & Added validation rules for footpath width ($\le$ carriageway width), wind speed, seismic factors, and support limits. \\ \hline
+\textbf{Fix 3: Validation} & \codeword{input_dock.py} & Set standard notation in \codeword{QDoubleValidator} and added \codeword{_validate_field_silently()} for carriageway width. \\ \hline
+\textbf{Fix 4: Read-Only} & \codeword{ui_fields_additional_input.py}, \codeword{additional_inputs.py} & Added \codeword{"read_only": True} styling for temperature fields and reset outstand to blank when stiffeners are turned off. \\ \hline
+\textbf{Fix 5: CAD Widths} & \codeword{cad_cross_section.py}, \codeword{cad_dual_view.py}, \codeword{cad_top_view.py} & Updated CAD rendering routines to use custom railing and median widths from the input dictionary. \\ \hline
+\textbf{Fix 6: Stud Fix} & \codeword{ui_fields_additional_input.py}, \codeword{validator.py} & Corrected shear stud transverse spacing validator to compare millimeter values directly without extra scale factors. \\ \hline
+\textbf{Fix 7: Thermal Sync} & \codeword{defaults.py}, \codeword{template_page.py}, \codeword{ui_fields_additional_input.py} & Added \codeword{refresh} schema entries to copy girder and deck material thermal coefficients to temperature fields on tab switch. \\ \hline
+\end{tabular}
+\caption{Summary of Resolved Issues}
+\label{tab:pr_summary}
+\end{table}
+
+\subsection{Detailed Implementation of Solved Issues}
+
+\subsubsection{Fix 1: CAD View Synchronization and Deferred Signals}
+Editing input fields previously triggered immediate CAD redraws before the solver had updated internal geometric parameters. This resulted in stale CAD geometry on the first click.
+
+Signal emission in \codeword{_on_field_edited()} was deferred using \codeword{QTimer.singleShot(0, self.input_value_changed.emit)}. In \codeword{template_page.py}, \codeword{solve_extend_basic_input_dict()} was added before CAD redraws so that derived dimensions are updated prior to rendering.
+
+\subsubsection{Fix 2: Input Validator Range Bounds}
+Validation rules in \codeword{validator.py} were updated:
+\begin{itemize}
+    \item Enforced a rule ensuring footpath width does not exceed carriageway width ($W_{footpath} \le W_{carriageway}$).
+    \item Added positive lower bounds for basic wind speed ($V_b > 0$), seismic factors, pier heights, and abutment dimensions.
+\end{itemize}
+
+\subsubsection{Fix 3: Silent Auto-Correction and DoubleValidator Notation}
+\codeword{QDoubleValidator} instances in \codeword{input_dock.py} were set to \codeword{QDoubleValidator.StandardNotation} to prevent textboxes from switching to scientific notation during typing.
+
+To update carriageway width when girder parameters change without popping up error dialogs, a helper method, \codeword{_validate_field_silently()}, was added. It updates the input dictionary, checks bounds, and sets the corrected text on the widget with signals blocked.
+
+\subsubsection{Fix 4: Read-Only Fields and Stiffener Reset}
+Derived temperature fields in \codeword{ui_fields_additional_input.py} were locked by setting \codeword{"read_only": True}. In \codeword{common_ui_builder.py}, this calls \codeword{QLineEdit.setReadOnly(True)} and applies a gray background (\codeword{#f2f2f2}).
+
+When intermediate stiffeners are turned off in \codeword{additional_inputs.py}, the outstand field is reset to a blank string (\codeword{""}) and spacing is set to \codeword{"NA"}.
+
+\subsubsection{Fix 5: Custom Railing and Median Widths in CAD}
+CAD drawing routines in \codeword{cad_cross_section.py}, \codeword{cad_dual_view.py}, and \codeword{cad_top_view.py} previously used hardcoded barrier dimensions. They were updated to read custom railing width (\codeword{KEY_RL_WIDTH}) and median width (\codeword{KEY_RL_MEDIAN_WIDTH}) from the input dictionary to draw exact user section geometry.
+
+\subsubsection{Fix 6: Stud Spacing Validator Unit Fix}
+In \codeword{validator.py}, a unit conversion error in shear stud transverse spacing was fixed. Flange width (already stored in millimeters) was being multiplied by $1000$ a second time during validation. Removing the extra scale factor fixed stud spacing checks.
+
+\subsubsection{Fix 7: Cross-Tab Material Thermal Coefficient Sync}
+Hardcoded thermal default values were removed from \codeword{defaults.py}. Declarative \codeword{"refresh"} entries were added to the schema in \codeword{ui_fields_additional_input.py}. When switching tabs, \codeword{template_page.py} copies girder and deck material thermal expansion coefficients into the read-only Temperature Load fields.
+
+\section{Task 3: Python Code}
+
+\subsection{Python Implementation}
+The Python code implementations for the seven bug fixes are shown below along with concise explanations of each code block.
+
+\begin{lstlisting}[language=Python, caption={Fix 1: Deferred Signal Emission in input\_dock.py}, label={lst:pr1_deferred_signal}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+def _on_field_edited(self, key, text):
+    """Updates input dict and defers signal emission."""
+    self._update_input_dict(key, text)
+    self._validate_field_silently(key)
+    # Defer signal emission to next event loop iteration
+    QTimer.singleShot(0, self.input_value_changed.emit)
+\end{lstlisting}
+\textbf{Explanation}: In \codeword{input_dock.py}, \codeword{_on_field_edited()} defers signal emission using \codeword{QTimer.singleShot(0, ...)}. This pushes signal processing to the next event loop iteration, allowing the solver to extend basic input parameters before CAD redraw triggers.
+
+\begin{lstlisting}[language=Python, caption={Fix 2: Input Bounds Verification in validator.py}, label={lst:pr2_validator_bounds}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+def validate_basic_inputs(self, key, input_dict):
+    """Enforces bounds across basic inputs."""
+    carriageway = float(input_dict.get(KEY_ROAD_CARRIAGEWAY_WIDTH, 0.0))
+    footpath = float(input_dict.get(KEY_ROAD_FOOTPATH_WIDTH, 0.0))
+    
+    # Enforce footpath width <= carriageway width
+    if footpath > carriageway:
+        return (carriageway, "Footpath width cannot exceed carriageway width.")
+    return None
+\end{lstlisting}
+\textbf{Explanation}: In \codeword{validator.py}, \codeword{validate_basic_inputs()} enforces rules ensuring footpath width cannot exceed carriageway width.
+
+\begin{lstlisting}[language=Python, caption={Fix 3: Silent Field Validation Helper in input\_dock.py}, label={lst:pr3_silent_val}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+def _validate_field_silently(self, key):
+    """Silently updates dependent inputs without error dialog popups."""
+    widget = self._w(key)
+    if not widget:
+        return
+    self._update_input_dict(key, widget.text().strip())
+    result = self.validator.validate_basic_inputs(key, self.parent.input_dict)
+    if result is not None:
+        corrected_val, _ = result
+        widget.blockSignals(True)
+        widget.setText(str(corrected_val))
+        widget.blockSignals(False)
+        self._update_input_dict(key, str(corrected_val))
+\end{lstlisting}
+\textbf{Explanation}: In \codeword{input_dock.py}, \codeword{_validate_field_silently()} evaluates validator rules without popping up error dialogs, blocking widget signals while setting corrected values.
+
+\begin{lstlisting}[language=Python, caption={Fix 4: Schema Read-Only Enforcement in common\_ui\_builder.py}, label={lst:pr4_readonly}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+# Configure read-only style and focus properties
+if field_def.get("read_only"):
+    field.setReadOnly(True)
+    field.setEnabled(False)
+    field.setStyleSheet(
+        "QLineEdit { background-color: #f2f2f2; color: #555555; border: 1px solid #cccccc; }"
+    )
+\end{lstlisting}
+\textbf{Explanation}: In \codeword{common_ui_builder.py}, checks the schema for \codeword{"read_only": True}, disabling editing and applying a gray background (\codeword{#f2f2f2}) to derived fields.
+
+\begin{lstlisting}[language=Python, caption={Fix 5: Custom Railing and Median Width CAD Override in cad\_cross\_section.py}, label={lst:pr5_cad_width}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+# Read custom railing and median widths from input dictionary
+railing_width = float(input_dict.get(KEY_RL_WIDTH, 0.45))
+median_width = float(input_dict.get(KEY_RL_MEDIAN_WIDTH, 0.0))
+
+# Override CAD section geometry drawing coordinates
+left_barrier_x = -bridge_width / 2.0 + railing_width
+right_barrier_x = bridge_width / 2.0 - railing_width
+\end{lstlisting}
+\textbf{Explanation}: In \codeword{cad_cross_section.py}, retrieves user custom railing width (\codeword{KEY_RL_WIDTH}) and median width from the input dictionary to compute barrier offsets.
+
+\begin{lstlisting}[language=Python, caption={Fix 6: Stud Transverse Spacing Unit Correction in validator.py}, label={lst:pr6_stud_fix}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+def validate_stud_spacing(self, spacing_mm, flange_width_mm):
+    """Corrected validation removing redundant 1000x multiplier on flange width."""
+    # flange_width_mm is already in mm; compare directly without scale factor
+    max_spacing = flange_width_mm - 2.0 * edge_distance_mm
+    if spacing_mm > max_spacing:
+        return (max_spacing, "Stud spacing exceeds available flange width.")
+    return None
+\end{lstlisting}
+\textbf{Explanation}: In \codeword{validator.py}, fixes a double-conversion bug by comparing stud transverse spacing directly against \codeword{flange_width_mm} without multiplying by $1000$.
+
+\begin{lstlisting}[language=Python, caption={Fix 7: Cross-Tab Material Thermal Refresh Mapping in ui\_fields\_additional\_input.py}, label={lst:pr7_refresh}, basicstyle=\ttfamily\scriptsize, frame=single, numbers=left, breaklines=true]
+# Declarative refresh schema entries for Temperature Load tab
+"refresh": [
+    {
+        "widget_id": KEY_TL_THERMAL_COEFF_STEEL,
+        "path": [KEY_MATERIAL_GIRDER_THERMAL]
+    },
+    {
+        "widget_id": KEY_TL_THERMAL_COEFF_RCC,
+        "path": [KEY_MATERIAL_DECK_THERMAL]
+    }
+]
+\end{lstlisting}
+\textbf{Explanation}: In \codeword{ui_fields_additional_input.py}, defines schema mapping rules that copy girder and deck material thermal expansion coefficients into read-only temperature fields when switching tabs.
+
+\section{Task 3: Documentation}
+Documentation added to the Osdag Developer Manual covers the bug fixes and UI updates:
+
+\begin{itemize}
+    \item \textbf{Module Structure and Integration}: Defines file locations across core solvers, validators, input docks, schema builders, and 2D/3D CAD viewports.
+    \item \textbf{Ensuring Transparency}: Documents validation bounds, silent auto-correction rules, and declarative schema refresh mappings for future maintainers.
+    \item \textbf{Code Verification and Testing}: Specifies test procedures used to verify signal timing (\codeword{QTimer.singleShot}), read-only field locking, stud unit conversion accuracy, and CAD geometry updates.
+    \item \textbf{Internal Documentation}: Python code across all seven bug fixes is documented with inline comments and docstrings.
+\end{itemize}
+
+Together, the developer manual updates and code comments form a clear documentation package for the bug fixes and UI enhancements.

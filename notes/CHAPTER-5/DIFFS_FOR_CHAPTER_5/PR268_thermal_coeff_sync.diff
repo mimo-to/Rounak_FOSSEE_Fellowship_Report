@@ -1,0 +1,111 @@
+diff --git a/src/osdagbridge/core/bridge_types/plate_girder/defaults.py b/src/osdagbridge/core/bridge_types/plate_girder/defaults.py
+index 3fb466b96..48d57c10d 100644
+--- a/src/osdagbridge/core/bridge_types/plate_girder/defaults.py
++++ b/src/osdagbridge/core/bridge_types/plate_girder/defaults.py
+@@ -317,9 +317,6 @@ def _update(key, value):
+     _update(KEY_WL_WIND_LL_ECC_MODE,        "As per IRC 6")
+     _update(KEY_WL_WIND_LL_ECC_VALUE,       "")
+ 
+-    # ── Temperature Load ───────────────────────────────────────────────────
+-    _update(KEY_TL_THERMAL_COEFF_STEEL,     "11.7e-6")
+-    _update(KEY_TL_THERMAL_COEFF_RCC,       "11.7e-6")
+-
+     # ── Load Combination ───────────────────────────────────────────────────
+     _update(KEY_LC_COMBINATIONS,            [])
+diff --git a/src/osdagbridge/core/bridge_types/plate_girder/plategirderbridge.py b/src/osdagbridge/core/bridge_types/plate_girder/plategirderbridge.py
+index 5fbb54d19..edd4a87bf 100644
+--- a/src/osdagbridge/core/bridge_types/plate_girder/plategirderbridge.py
++++ b/src/osdagbridge/core/bridge_types/plate_girder/plategirderbridge.py
+@@ -3476,11 +3476,13 @@ def _stiff_inp_gi(base_key, fallback=None):
+                 if g_int_spacing_raw is not None and str(g_int_spacing_raw).strip() not in ("", "0", "0.0"):
+                     g_int_stiff_on = True
+                     g_int_spacing = float(g_int_spacing_raw)
++                    g_int_thickness = float(g_int_thick_raw)
++                    g_int_outstand = float(g_int_outstand_raw)
+                 else:
+                     g_int_stiff_on = False
+                     g_int_spacing = 0.0
+-                g_int_thickness = float(g_int_thick_raw)
+-                g_int_outstand = float(g_int_outstand_raw)
++                    g_int_thickness = 0.0
++                    g_int_outstand = None
+             else:
+                 g_int_stiff_flag = _stiff_inp_gi(KEY_MP_STIFFENER_INTERMEDIATE, "No")
+                 g_int_stiff_on   = str(g_int_stiff_flag).strip().lower() == "yes"
+diff --git a/src/osdagbridge/core/bridge_types/plate_girder/ui_fields_additional_input.py b/src/osdagbridge/core/bridge_types/plate_girder/ui_fields_additional_input.py
+index 216579e5a..41ea8d61f 100644
+--- a/src/osdagbridge/core/bridge_types/plate_girder/ui_fields_additional_input.py
++++ b/src/osdagbridge/core/bridge_types/plate_girder/ui_fields_additional_input.py
+@@ -915,6 +915,7 @@
+                         "type": TYPE_TEXTBOX,
+                         "placeholder": "From Project Location",
+                         "enabled": False,
++                        "read_only": True,
+                         "bind": "highest_max_temp_input",
+                         "on_change_compute": {"function": "_compute_temperature_values"}
+                     }]
+@@ -926,12 +927,13 @@
+                         "type": TYPE_TEXTBOX,
+                         "placeholder": "From Project Location",
+                         "enabled": False,
++                        "read_only": True,
+                         "bind": "lowest_min_temp_input",
+                         "on_change_compute": {"function": "_compute_temperature_values"}
+                     }]
+                 },
+-                {"fields": [{"id": KEY_TL_THERMAL_COEFF_STEEL, "label": "Coefficient of Thermal Expansion for Steel (1/°C)",       "type": TYPE_TEXTBOX, "placeholder": "e.g. 11.7e-6",        "bind": "thermal_coeff_steel_input"}]},
+-                {"fields": [{"id": KEY_TL_THERMAL_COEFF_RCC,   "label": "Coefficient of Thermal Expansion for RCC (1/°C)",         "type": TYPE_TEXTBOX, "placeholder": "e.g. 11.7e-6",        "bind": "thermal_coeff_rcc_input"}]},
++                {"fields": [{"id": KEY_TL_THERMAL_COEFF_STEEL, "label": "Coefficient of Thermal Expansion for Steel (1/°C)",       "type": TYPE_TEXTBOX, "read_only": True, "placeholder": "e.g. 11.7e-6",        "bind": "thermal_coeff_steel_input"}]},
++                {"fields": [{"id": KEY_TL_THERMAL_COEFF_RCC,   "label": "Coefficient of Thermal Expansion for RCC (1/°C)",         "type": TYPE_TEXTBOX, "read_only": True, "placeholder": "e.g. 11.7e-6",        "bind": "thermal_coeff_rcc_input"}]},
+             ],
+         },
+ 
+@@ -1157,6 +1159,14 @@
+                         {
+                             "widget_id": KEY_TL_LOWEST_MIN_TEMP,
+                             "path": ["project.location", "weather_data", "min_temp"]
++                        },
++                        {
++                            "widget_id": KEY_TL_THERMAL_COEFF_STEEL,
++                            "path": [KEY_MATERIAL_GIRDER_THERMAL]
++                        },
++                        {
++                            "widget_id": KEY_TL_THERMAL_COEFF_RCC,
++                            "path": [KEY_MATERIAL_DECK_THERMAL]
++                        }],
+         },
+         {"title": "Custom Load",      "schema": _CUSTOM_LOAD_TAB_SCHEMA,      "disable": True },
+diff --git a/src/osdagbridge/desktop/ui/dialogs/additional_input/additional_inputs.py b/src/osdagbridge/desktop/ui/dialogs/additional_input/additional_inputs.py
+index a8f5d2031..6bc0728d7 100644
+--- a/src/osdagbridge/desktop/ui/dialogs/additional_input/additional_inputs.py
++++ b/src/osdagbridge/desktop/ui/dialogs/additional_input/additional_inputs.py
+@@ -1,4 +1,4 @@
+-"""
++﻿"""
+ Additional Inputs Widget for Highway Bridge Design
+ Provides detailed input fields for manual bridge parameter definition
+ """
+@@ -1840,6 +1840,7 @@ def _on_intermediate_stiffener_changed(self, value: str, restore_default: bool =
+             self._set_enabled(lbl, is_yes)
+ 
+         spacing_widget = self.findChild(QWidget, KEY_MP_STIFFENER_INTERMEDIATE_SPACING)
++        outstand_widget = self.findChild(QWidget, KEY_MP_STIFFENER_INTERMEDIATE_OUTSTAND)
+         if restore_default:
+             if is_yes:
+                 # Auto-calculate intermediate spacing = 1.5 × web_depth of active member
+@@ -1866,6 +1867,8 @@ def _on_intermediate_stiffener_changed(self, value: str, restore_default: bool =
+                 # Reset spacing to "NA" when intermediate stiffener is turned off
+                 if spacing_widget and isinstance(spacing_widget, QLineEdit):
+                     spacing_widget.setText("NA")
++                if outstand_widget and isinstance(outstand_widget, QLineEdit):
++                    outstand_widget.setText("")
+                 # Save to working_input_dict
+                 combo = self.findChild(QComboBox, KEY_MP_STIFFENER_SELECT_MEMBER_ID)
+                 if combo:
+@@ -1874,6 +1877,7 @@ def _on_intermediate_stiffener_changed(self, value: str, restore_default: bool =
+                     if m:
+                         suffix = f".G{m.group(1)}.M{m.group(2)}"
+                         self.working_input_dict[KEY_MP_STIFFENER_INTERMEDIATE_SPACING + suffix] = "NA"
++                        self.working_input_dict[KEY_MP_STIFFENER_INTERMEDIATE_OUTSTAND + suffix] = ""
+ 
+         self._update_stiffener_cad()

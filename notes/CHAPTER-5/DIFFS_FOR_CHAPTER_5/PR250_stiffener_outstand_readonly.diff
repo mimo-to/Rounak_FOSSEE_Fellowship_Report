@@ -1,0 +1,64 @@
+diff --git a/src/osdagbridge/core/bridge_types/plate_girder/ui_fields_additional_input.py b/src/osdagbridge/core/bridge_types/plate_girder/ui_fields_additional_input.py
+index 591494927..4ca4fef18 100644
+--- a/src/osdagbridge/core/bridge_types/plate_girder/ui_fields_additional_input.py
++++ b/src/osdagbridge/core/bridge_types/plate_girder/ui_fields_additional_input.py
+@@ -914,7 +914,7 @@
+                         "label": "Highest Maximum Air Temperature (°C)",
+                         "type": TYPE_TEXTBOX,
+                         "placeholder": "From Project Location",
+-                        "enabled": False,
++                        "read_only": True,
+                         "bind": "highest_max_temp_input",
+                         "on_change_compute": {"function": "_compute_temperature_values"}
+                     }]
+@@ -925,13 +925,13 @@
+                         "label": "Lowest Minimum Air Temperature (°C)",
+                         "type": TYPE_TEXTBOX,
+                         "placeholder": "From Project Location",
+-                        "enabled": False,
++                        "read_only": True,
+                         "bind": "lowest_min_temp_input",
+                         "on_change_compute": {"function": "_compute_temperature_values"}
+                     }]
+                 },
+-                {"fields": [{"id": KEY_TL_THERMAL_COEFF_STEEL, "label": "Coefficient of Thermal Expansion for Steel (1/°C)",       "type": TYPE_TEXTBOX, "placeholder": "e.g. 11.7e-6",        "bind": "thermal_coeff_steel_input"}]},
+-                {"fields": [{"id": KEY_TL_THERMAL_COEFF_RCC,   "label": "Coefficient of Thermal Expansion for RCC (1/°C)",         "type": TYPE_TEXTBOX, "placeholder": "e.g. 11.7e-6",        "bind": "thermal_coeff_rcc_input"}]},
++                {"fields": [{"id": KEY_TL_THERMAL_COEFF_STEEL, "label": "Coefficient of Thermal Expansion for Steel (1/°C)",       "type": TYPE_TEXTBOX, "read_only": True, "placeholder": "e.g. 11.7e-6",        "bind": "thermal_coeff_steel_input"}]},
++                {"fields": [{"id": KEY_TL_THERMAL_COEFF_RCC,   "label": "Coefficient of Thermal Expansion for RCC (1/°C)",         "type": TYPE_TEXTBOX, "read_only": True, "placeholder": "e.g. 11.7e-6",        "bind": "thermal_coeff_rcc_input"}]},
+             ],
+         },
+ 
+diff --git a/src/osdagbridge/desktop/ui/dialogs/additional_input/additional_inputs.py b/src/osdagbridge/desktop/ui/dialogs/additional_input/additional_inputs.py
+index f9653cc7b..81945821c 100644
+--- a/src/osdagbridge/desktop/ui/dialogs/additional_input/additional_inputs.py
++++ b/src/osdagbridge/desktop/ui/dialogs/additional_input/additional_inputs.py
+@@ -1807,7 +1807,8 @@ def _on_intermediate_stiffener_changed(self, value: str) -> None:  # on_change:
+             self._set_enabled(w, is_yes)
+             self._set_enabled(lbl, is_yes)
+ 
+-        spacing_widget = self.findChild(QWidget, KEY_MP_STIFFENER_INTERMEDIATE_SPACING)
++        spacing_widget  = self.findChild(QWidget, KEY_MP_STIFFENER_INTERMEDIATE_SPACING)
++        outstand_widget = self.findChild(QWidget, KEY_MP_STIFFENER_INTERMEDIATE_OUTSTAND)
+         if is_yes:
+             # Auto-calculate intermediate spacing = 1.5 × web_depth of active member
+             combo = self.findChild(QComboBox, KEY_MP_STIFFENER_SELECT_MEMBER_ID)
+@@ -1830,9 +1831,11 @@ def _on_intermediate_stiffener_changed(self, value: str) -> None:  on_change:
+                         except (ValueError, TypeError):
+                             pass
+         else:
+-            # Reset spacing to "NA" when intermediate stiffener is turned off
++            # Reset spacing to "NA" and outstand to blank when intermediate stiffener is turned off
+             if spacing_widget and isinstance(spacing_widget, QLineEdit):
+                 spacing_widget.setText("NA")
++            if outstand_widget and isinstance(outstand_widget, QLineEdit):
++                outstand_widget.setText("")
+             # Save to working_input_dict
+             combo = self.findChild(QComboBox, KEY_MP_STIFFENER_SELECT_MEMBER_ID)
+             if combo:
+@@ -1841,6 +1844,7 @@ def _on_intermediate_stiffener_changed(self, value: str) -> None:  on_change:
+                 if m:
+                     suffix = f".G{m.group(1)}.M{m.group(2)}"
+                     self.working_input_dict[KEY_MP_STIFFENER_INTERMEDIATE_SPACING + suffix] = "NA"
++                    self.working_input_dict[KEY_MP_STIFFENER_INTERMEDIATE_OUTSTAND + suffix] = ""
+ 
+         self._update_stiffener_cad()
