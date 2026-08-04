@@ -1,3 +1,77 @@
-\chapter{Appendix}
-\section{Work Reports}
-\includepdf[pages=-]{work_report.pdf}
+\chapter{Work Reports}
+
+\noindent
+\textbf{Name:} Rounak Hati \\
+\textbf{Project:} Plate Girder Bridge Module in Osdag \\
+\textbf{Internship:} FOSSEE Summer Fellowship 2026
+
+\smallskip
+
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{longtable}{|p{0.13\textwidth}|p{0.15\textwidth}|p{0.55\textwidth}|p{0.07\textwidth}|}
+\hline
+\textbf{Date} & \textbf{Day} & \textbf{Task Description} & \textbf{Hours} \\ \hline
+\endfirsthead
+
+\hline
+\textbf{Date} & \textbf{Day} & \textbf{Task Description} & \textbf{Hours} \\ \hline
+\endhead
+
+\hline
+\multicolumn{4}{|r|}{\textit{Continued on next page}} \\ \hline
+\endfoot
+
+\hline
+\endlastfoot
+
+15-May & Friday & FOSSEE fellowship onboarding, setting up development environment, installing Python dependencies (PySide6, PyQt, pyqtgraph, OpenGL). & 4 \\ \hline
+18-May & Monday & Cloning Osdag repository, configuring Git workspace, reviewing developer manuals and architecture guidelines. & 4 \\ \hline
+19-May & Tuesday & Ingesting Osdag codebase structure, reviewing plate-girder bridge module input/output docks, and inspecting UI builder components. & 4 \\ \hline
+20-May & Wednesday & Analyzing plate-girder bridge solver execution bottleneck; mapping monolithic design solver into a modular 14-stage execution pipeline. & 6 \\ \hline
+21-May & Thursday & Refactoring \codeword{plategirderbridge.py} solver into modular 14-stage execution functions; establishing stage execution states. & 5 \\ \hline
+22-May & Friday & Designing headless logger singleton (\codeword{BridgeLogger}) and implementing IPC queue communication (\codeword{multiprocessing.Queue}). & 6 \\ \hline
+25-May & Monday & Building \codeword{AnalysisProgressDialog} loading popup in PySide6; adding stage progress bar (\codeword{QProgressBar}) and cancel button. & 5 \\ \hline
+26-May & Tuesday & Integrating live log stream view (\codeword{QPlainTextEdit}) inside \codeword{AnalysisProgressDialog} with automatic auto-scroll mechanics. & 6 \\ \hline
+27-May & Wednesday & Implementing asynchronous user cancellation framework using \codeword{multiprocessing.Event} process flags. & 5 \\ \hline
+28-May & Thursday & Connecting solver stage completion signals to \codeword{AnalysisProgressDialog} progress bar updates. & 6 \\ \hline
+29-May & Friday & Updating Log Dock title bar to display real-time percentage progress (\codeword{__progress__50}) during analysis. & 5 \\ \hline
+01-Jun & Monday & Adding color-formatted log message dispatching (INFO, WARNING, ERROR) to Log Dock and progress dialog streams. & 6 \\ \hline
+02-Jun & Tuesday & Testing solver cancellation under long-running calculations; verifying worker process termination and resource cleanup. & 5 \\ \hline
+03-Jun & Wednesday & Benchmarking 14-stage solver execution performance; ensuring non-blocking main UI thread responsiveness during solve. & 6 \\ \hline
+04-Jun & Thursday & Documenting Task 1 architecture in Osdag Developer Manual; drafting sequence diagrams for 14-stage solver pipeline. & 5 \\ \hline
+05-Jun & Friday & Reviewing Task 1 code changes with mentors; implementing suggested logging format improvements and tagging release commits. & 6 \\ \hline
+08-Jun & Monday & Studying IRC 6:2017 Clause 209.2 \& 215.2 equations; refactoring \codeword{ui_fields_additional_input.py} with \codeword{"on_change_compute"} bindings. & 5 \\ \hline
+09-Jun & Tuesday & Implementing \codeword{_compute_wind_values()} in \codeword{additional_inputs.py} to calculate hourly mean wind speed $V_z$ and pressure $P_z$ with terrain mapping. & 6 \\ \hline
+10-Jun & Wednesday & Implementing \codeword{_compute_temperature_values()} in \codeword{additional_inputs.py} to derive effective thermal limits ($T_{min}, T_{max}$) and design ranges ($\Delta T$). & 5 \\ \hline
+11-Jun & Thursday & Developing em-dash placeholder guard checks (\codeword{"---"}) to intercept uninitialized location inputs and dynamic payload UI updates. & 6 \\ \hline
+12-Jun & Friday & Wiring \codeword{textChanged} and \codeword{currentTextChanged} signals in \codeword{common_ui_builder.py} to \codeword{_trigger_compute} event listeners. & 5 \\ \hline
+15-Jun & Monday & Verifying batch registration of compute handlers at design time for solver batch execution. & 6 \\ \hline
+16-Jun & Tuesday & Conducting end-to-end verification of live load engine; updating Osdag Developer Manual with event-driven schema binding specifications. & 5 \\ \hline
+17-Jun & Wednesday & Comprehensive bug auditing of plate-girder bridge module; identifying CAD sync, validator bounds, and UI issues. & 6 \\ \hline
+18-Jun & Thursday & Investigating Fix 1 (CAD View Synchronization); diagnosing CAD viewport first-click stale render race conditions. & 5 \\ \hline
+19-Jun & Friday & Implementing Fix 1: Deferring signal emission in \codeword{input_dock.py} using \codeword{QTimer.singleShot(0, ...)} and extending input dict in \codeword{template_page.py}. & 6 \\ \hline
+22-Jun & Monday & Testing Fix 1 across 2D cross-section, dual-view, top-view, and 3D CAD viewports; confirming synchronous geometry updates. & 5 \\ \hline
+23-Jun & Tuesday & Implementing Fix 2 (Input Validator Range Bounds): Adding $W_{footpath} \le W_{carriageway}$ bounds and positive lower limits in \codeword{validator.py}. & 6 \\ \hline
+24-Jun & Wednesday & Implementing Fix 3 (Silent Auto-Correction): Setting \codeword{QDoubleValidator.StandardNotation} in \codeword{input_dock.py}. & 5 \\ \hline
+25-Jun & Thursday & Developing \codeword{_validate_field_silently()} helper method in \codeword{input_dock.py} to auto-correct carriageway width without popup dialogs. & 6 \\ \hline
+26-Jun & Friday & Implementing Fix 4 (Read-Only Fields \& Stiffener Reset): Adding \codeword{"read_only": True} handling in \codeword{common_ui_builder.py} with \codeword{f2f2f2} styling. & 5 \\ \hline
+29-Jun & Monday & Updating \codeword{additional_inputs.py} to reset stiffener outstand to blank (\codeword{""}) and spacing to \codeword{"NA"} when stiffeners are disabled. & 6 \\ \hline
+30-Jun & Tuesday & Implementing Fix 5 (Custom Railing/Median CAD Width Overrides): Updating \codeword{cad_cross_section.py}, \codeword{cad_dual_view.py}, and \codeword{cad_top_view.py}. & 5 \\ \hline
+01-Jul & Wednesday & Implementing Fix 6 (Stud Spacing Unit Fix): Removing \codeword{"---"} placeholder and removing duplicate $1000\times$ multiplier in \codeword{validator.py}. & 6 \\ \hline
+02-Jul & Thursday & Implementing Fix 7 (Cross-Tab Material Thermal Refresh): Removing hardcoded defaults from \codeword{defaults.py} and adding declarative \codeword{refresh} schema entries. & 5 \\ \hline
+03-Jul & Friday & Connecting \codeword{_refresh_tab} in \codeword{template_page.py} to sync girder and deck material thermal expansion coefficients on tab switch. & 6 \\ \hline
+14-Jul & Tuesday & Executing full integration testing suite across all 7 bug fixes; verifying CAD viewport, validator, and UI stability. & 5 \\ \hline
+15-Jul & Wednesday & Running regression testing on complete plate-girder bridge module; confirming zero breaking changes. & 6 \\ \hline
+16-Jul & Thursday & Benchmarking input validation and CAD rendering performance across all updated input dock tabs. & 5 \\ \hline
+17-Jul & Friday & Updating Osdag Developer Manual with documentation for all seven bug fixes and UI enhancement workflows. & 6 \\ \hline
+20-Jul & Monday & Conducting code review of bug fix pull requests with mentors; verifying adherence to Osdag coding guidelines. & 5 \\ \hline
+21-Jul & Tuesday & Implementing mentor feedback on validator error messages and CAD dimension text placement. & 6 \\ \hline
+22-Jul & Wednesday & Performing final unit test suite execution for plate-girder bridge module. & 5 \\ \hline
+23-Jul & Thursday & Cleaning up temporary debug logs and tagging stable release commits for Task 3. & 6 \\ \hline
+24-Jul & Friday & Completing Task 3 codebase handoff documentation and developer manual updates. & 5 \\ \hline
+27-Jul & Monday & Drafting FOSSEE Summer Fellowship technical report in LaTeX; structuring frontmatter, chapter titles, problem statements, and code listings. & 4 \\ \hline
+28-Jul & Tuesday & Compiling LaTeX technical report chapters; embedding code snippets, figures, and comparison tables. & 4 \\ \hline
+29-Jul & Wednesday & Proofreading LaTeX document, fixing line wrapping, margin alignment, and verifying table formatting. & 4 \\ \hline
+30-Jul & Thursday & Finalizing LaTeX report compilation, mentor review, and final submission. & 4 \\ \hline
+\end{longtable}
